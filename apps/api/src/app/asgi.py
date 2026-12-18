@@ -14,6 +14,7 @@ from litestar.middleware.logging import LoggingMiddlewareConfig
 from litestar.types import ControllerRouterHandler, Middleware, Scope
 
 from app.config import Settings
+from app.db.engine import create_database_engine
 from app.http.controllers import (
     AdsController,
     AuthController,
@@ -74,7 +75,7 @@ def create_app() -> Litestar:
 
     session_config = AsyncSessionConfig(expire_on_commit=False)
     alchemy_config = SQLAlchemyAsyncConfig(
-        connection_string=settings.database_url,
+        engine_instance=create_database_engine(settings.database_url),
         session_config=session_config,
         before_send_handler="autocommit",
         create_all=False,

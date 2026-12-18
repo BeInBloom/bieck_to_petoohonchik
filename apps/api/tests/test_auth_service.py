@@ -1,7 +1,7 @@
 import asyncio
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import Session, User
@@ -266,3 +266,32 @@ def test_get_current_user_returns_none_for_invalid_session(
             assert current_user is None
 
     asyncio.run(run_test())
+
+
+@pytest.mark.asyncio
+async def test_deactivation_revokes_all_sessions_even_after_reactivation(db_session_factory):
+    async with db_session_factory.begin() as session:
+        auth, sessions = _build_auth_service(session)
+        registered = await auth.register(
+            email="user@example.com", display_name="User", password="secret-password"
+        )
+        other_token = await sessions.create_for_user(registered.user.id)
+
+    async with db_session_factory.begin() as session:
+        await session.execute(update(User).values(is_active=False))
+        auth, sessions = _build_auth_service(session)
+        for token in (registered.session_token, other_token):
+            assert await sessions.get_active_session(token) is None
+
+        # The service must also deny access if an unrevoked token exists.
+        late_token = await sessions.create_for_user(registered.user.id)
+        assert await auth.get_current_user(late_token) is None
+        await sessions.revoke_by_token(late_token)
+
+    async with db_session_factory.begin() as session:
+        await session.execute(update(User).values(is_active=True))
+        auth, _ = _build_auth_service(session)
+        for token in (registered.session_token, other_token):
+            assert await auth.get_current_user(token) is None
+        result = await auth.login(email="user@example.com", password="secret-password")
+        assert await auth.get_current_user(result.session_token) is not None

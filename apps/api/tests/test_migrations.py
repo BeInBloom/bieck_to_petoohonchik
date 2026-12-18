@@ -1,11 +1,14 @@
 from pathlib import Path
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from litestar.testing import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from app.asgi import create_app
 from app.config import Settings
+from app.domain import Category
 
 
 def test_alembic_upgrade_bootstraps_clean_database(monkeypatch, tmp_path) -> None:
@@ -20,6 +23,9 @@ def test_alembic_upgrade_bootstraps_clean_database(monkeypatch, tmp_path) -> Non
 
     command.upgrade(alembic_config, "head")
 
+    command.downgrade(alembic_config, "base")
+    command.upgrade(alembic_config, "head")
+    command.check(alembic_config)
     assert settings.sqlite_path.exists()
 
     try:
@@ -38,3 +44,11 @@ def test_alembic_upgrade_bootstraps_clean_database(monkeypatch, tmp_path) -> Non
         }
     finally:
         command.downgrade(alembic_config, "base")
+
+
+@pytest.mark.asyncio
+async def test_foreign_keys_reject_missing_parent(db_session_factory) -> None:
+    async with db_session_factory() as session:
+        session.add(Category(name="Dogs", slug="dogs", parent_id=999))
+        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+            await session.flush()

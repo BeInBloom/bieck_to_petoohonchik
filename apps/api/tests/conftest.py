@@ -6,10 +6,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from litestar.testing import TestClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.asgi import create_app
 from app.config import Settings
+from app.db.engine import create_database_engine
 
 
 @pytest.fixture()
@@ -28,7 +29,7 @@ def db_session_factory(
 
     command.upgrade(alembic_config, "head")
 
-    engine = create_async_engine(test_settings.database_url)
+    engine = create_database_engine(test_settings.database_url)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     try:
