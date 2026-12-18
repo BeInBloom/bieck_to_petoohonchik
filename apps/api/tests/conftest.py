@@ -17,6 +17,7 @@ from app.db.engine import create_database_engine
 def test_settings(monkeypatch, tmp_path) -> Settings:
     monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("APP_SQLITE_FILENAME", "test.db")
+    monkeypatch.setenv("APP_SESSION_COOKIE_SECURE", "false")
     return Settings()
 
 

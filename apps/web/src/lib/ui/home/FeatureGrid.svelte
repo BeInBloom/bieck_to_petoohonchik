@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
+
 	type FeatureItem = {
 		title: string;
 		description: string;
 		kicker?: string;
-		href?: string;
+		href?: Parameters<typeof resolve>[0];
 	};
 
 	type FeatureGridProps = {
@@ -30,17 +32,17 @@
 	</div>
 
 	<ul class="feature-grid__list">
-		{#each items as item}
-				<li class="feature-grid__item">
-					<article class="feature-card">
-						{#if item.kicker}
-							<p class="feature-card__kicker">{item.kicker}</p>
-						{/if}
-						<h3 class="feature-card__title">{item.title}</h3>
-						<p class="feature-card__description">{item.description}</p>
-						{#if item.href}
-							<a class="feature-card__link" href={item.href}>Подробнее</a>
-						{/if}
+		{#each items as item (item.title)}
+			<li class="feature-grid__item">
+				<article class="feature-card">
+					{#if item.kicker}
+						<p class="feature-card__kicker">{item.kicker}</p>
+					{/if}
+					<h3 class="feature-card__title">{item.title}</h3>
+					<p class="feature-card__description">{item.description}</p>
+					{#if item.href}
+						<a class="feature-card__link" href={resolve(item.href)}>Подробнее</a>
+					{/if}
 				</article>
 			</li>
 		{/each}

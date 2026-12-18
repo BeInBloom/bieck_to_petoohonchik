@@ -3,17 +3,20 @@ WEB_DIR := apps/web
 API_TYPES_DIR := packages/api-types
 OPENAPI_SCHEMA := $(API_TYPES_DIR)/openapi.json
 
-.PHONY: fmt lint test \
+.PHONY: fmt lint test verify \
 	api-fmt api-lint api-test api-dev api-openapi \
 	types-generate \
-	web-install web-dev web-check web-build web-test \
+	web-install web-dev web-check web-lint web-build web-test \
 	hooks-install
 
 fmt: api-fmt
 
-lint: api-lint
+lint: api-lint web-lint
 
-test: api-test
+test: api-test web-test
+
+# The Playwright suite builds the frontend before starting the preview servers.
+verify: api-lint api-test types-generate web-check web-lint web-test
 
 api-fmt:
 	cd $(API_DIR) && uv run ruff format .
@@ -24,7 +27,7 @@ api-lint:
 	cd $(API_DIR) && uv run ruff check .
 
 api-test:
-	cd $(API_DIR) && uv run pytest || test $$? -eq 5
+	cd $(API_DIR) && uv run pytest
 
 api-dev:
 	cd $(API_DIR) && uv run api-dev
@@ -43,6 +46,9 @@ web-dev:
 
 web-check:
 	bun run --filter @pets/web check
+
+web-lint:
+	bun run --filter @pets/web lint
 
 web-build:
 	bun run --filter @pets/web build

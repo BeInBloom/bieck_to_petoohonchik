@@ -195,7 +195,7 @@ def test_secure_session_cookie(monkeypatch, db_session_factory) -> None:
     from app.asgi import create_app
 
     monkeypatch.setenv("APP_SESSION_COOKIE_SECURE", "true")
-    with TestClient(create_app(), base_url="https://testserver") as client:
+    with TestClient(create_app(), base_url="https://testserver.local") as client:
         response = client.post(
             "/auth/register",
             json={"email": "user@example.com", "display_name": "User", "password": "test-secret"},
