@@ -3,6 +3,9 @@ from typing import Iterable
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# Supply the exact schema maximum too. Litestar converts validation bounds to float.
+MAX_INT64 = 2**63 - 1
+
 
 class AdRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -36,8 +39,8 @@ class AdsPageRead(BaseModel):
 class AdCreate(BaseModel):
     title: str = Field(min_length=1, max_length=256)
     description: str = Field(min_length=1)
-    price_minor: int = Field(ge=0)
-    category_id: int = Field(gt=0)
+    price_minor: int = Field(ge=0, le=MAX_INT64, json_schema_extra={"maximum": MAX_INT64})
+    category_id: int = Field(gt=0, le=MAX_INT64, json_schema_extra={"maximum": MAX_INT64})
 
 
 class AdCreated(BaseModel):

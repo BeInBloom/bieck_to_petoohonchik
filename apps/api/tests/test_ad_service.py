@@ -75,7 +75,7 @@ async def test_create_ad_raises_when_insert_hits_integrity_error() -> None:
     )
     service = AdService(ad_repository, category_repository)
 
-    with pytest.raises(CategoryNotFoundError):
+    with pytest.raises(IntegrityError):
         await service.create_ad(
             title="Puppy",
             description="Healthy puppy",

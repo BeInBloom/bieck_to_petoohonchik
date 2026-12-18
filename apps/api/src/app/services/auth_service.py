@@ -57,7 +57,7 @@ class AuthService(AuthServiceContract):
         user = await self._user_repo.create_user(
             email=email,
             display_name=display_name,
-            password_hash=self._password_hasher.hash(password),
+            password_hash=await self._password_hasher.hash(password),
         )
         session_token = await self._session_service.create_for_user(user.id)
         return AuthResult(user=user, session_token=session_token)
@@ -69,7 +69,7 @@ class AuthService(AuthServiceContract):
         password: str,
     ) -> AuthResult:
         user = await self._user_repo.get_user_by_email(email)
-        user = self._ensure_user_can_login(user, password)
+        user = await self._ensure_user_can_login(user, password)
         session_token = await self._session_service.create_for_user(user.id)
 
         return AuthResult(user=user, session_token=session_token)
@@ -86,14 +86,14 @@ class AuthService(AuthServiceContract):
         user = await self._user_repo.get_user_by_id(user_id)
         return user if user and user.is_active else None
 
-    def _ensure_user_can_login(self, user: User | None, password: str) -> User:
+    async def _ensure_user_can_login(self, user: User | None, password: str) -> User:
         if user is None:
             raise InvalidCredentialsError()
 
         if not user.is_active:
             raise InactiveUserError()
 
-        if not self._password_hasher.verify(user.password_hash, password):
+        if not await self._password_hasher.verify(user.password_hash, password):
             raise InvalidCredentialsError()
 
         return user

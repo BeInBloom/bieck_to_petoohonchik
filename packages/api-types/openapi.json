@@ -5,6 +5,7 @@
         "properties": {
           "category_id": {
             "exclusiveMinimum": 0.0,
+            "maximum": 9223372036854775807,
             "type": "integer"
           },
           "description": {
@@ -12,6 +13,7 @@
             "type": "string"
           },
           "price_minor": {
+            "maximum": 9223372036854775807,
             "minimum": 0.0,
             "type": "integer"
           },
@@ -302,6 +304,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 9223372036854775807,
               "minimum": 0.0,
               "type": "integer"
             }
@@ -438,6 +441,8 @@
             "name": "id",
             "required": true,
             "schema": {
+              "exclusiveMinimum": 0.0,
+              "maximum": 9223372036854775807,
               "type": "integer"
             }
           }

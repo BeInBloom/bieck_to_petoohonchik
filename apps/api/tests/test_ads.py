@@ -341,3 +341,20 @@ def test_deactivated_user_loses_access_to_protected_routes(
     )
     assert response.status_code == 401
     assert _count_ads(db_session_factory) == 0
+
+
+def test_ad_queries_reject_overflow(client: TestClient) -> None:
+    overflow = 2**63
+    assert client.get(f"/ads?offset={overflow}").status_code == 400
+    assert client.get(f"/ads/{overflow}").status_code == 400
+    assert client.get(f"/ads?offset={overflow - 1}").status_code == 200
+    assert client.get(f"/ads/{overflow - 1}").status_code == 404
+
+
+def test_create_ad_rejects_overflow(client: TestClient, db_session_factory) -> None:
+    _register_user(client)
+    _seed_category(db_session_factory)
+    data = {"title": "Puppy", "description": "Healthy puppy", "price_minor": 1, "category_id": 1}
+    for key in ("price_minor", "category_id"):
+        assert client.post("/ads", json={**data, key: 2**63}).status_code == 400
+    assert client.post("/ads", json={**data, "price_minor": 2**63 - 1}).status_code == 201

@@ -20,7 +20,7 @@ def _seed_user(
                 User(
                     email=email,
                     display_name="User",
-                    password_hash=PasswordHasher().hash(password),
+                    password_hash=await PasswordHasher().hash(password),
                     is_active=is_active,
                 )
             )

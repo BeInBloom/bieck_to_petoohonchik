@@ -1,3 +1,4 @@
+import sqlite3
 from abc import ABC, abstractmethod
 
 from sqlalchemy import select
@@ -58,6 +59,13 @@ class UserRepository(UserRepositoryContract):
         try:
             await self._db_session.flush()
         except IntegrityError as error:
-            raise UserAlreadyExistsError() from error
+            if (
+                isinstance(error.orig, sqlite3.IntegrityError)
+                and getattr(error.orig, "sqlite_errorcode", None)
+                == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+                and str(error.orig) == "UNIQUE constraint failed: user.email"
+            ):
+                raise UserAlreadyExistsError() from error
+            raise
 
         return user

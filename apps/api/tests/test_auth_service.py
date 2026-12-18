@@ -49,7 +49,9 @@ def test_register_creates_user_and_session(
             assert result.user.email == "user@example.com"
             assert result.user.display_name == "User"
             assert result.session_token
-            assert password_hasher.verify(result.user.password_hash, "secret-password") is True
+            assert (
+                await password_hasher.verify(result.user.password_hash, "secret-password") is True
+            )
 
             persisted_session = await session_service.get_active_session(result.session_token)
 
@@ -97,7 +99,7 @@ def test_login_returns_user_and_session_for_valid_credentials(
                 User(
                     email="user@example.com",
                     display_name="User",
-                    password_hash=password_hasher.hash("secret-password"),
+                    password_hash=await password_hasher.hash("secret-password"),
                 )
             )
             await session.commit()
@@ -151,7 +153,7 @@ def test_login_raises_for_invalid_password(
                 User(
                     email="user@example.com",
                     display_name="User",
-                    password_hash=password_hasher.hash("secret-password"),
+                    password_hash=await password_hasher.hash("secret-password"),
                 )
             )
             await session.commit()
@@ -181,7 +183,7 @@ def test_login_raises_for_inactive_user(
                 User(
                     email="user@example.com",
                     display_name="User",
-                    password_hash=password_hasher.hash("secret-password"),
+                    password_hash=await password_hasher.hash("secret-password"),
                     is_active=False,
                 )
             )

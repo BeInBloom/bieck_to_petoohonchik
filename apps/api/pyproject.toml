@@ -33,7 +33,7 @@ packages = ["src/app"]
 
 [project.scripts]
 api = "app.cli:main"
-api-dev = "app.cli:run-dev"
+api-dev = "app.cli:main"
 
 [tool.pyright]
 include = ["main.py", "src", "tests"]
