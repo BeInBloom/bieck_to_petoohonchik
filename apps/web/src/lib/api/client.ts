@@ -5,6 +5,7 @@ type ApiClientOption = {
 	fetch?: typeof fetch;
 };
 
+//TODO: попробовать отрефачить в type-driven desin
 type RequestOptions = {
 	method?: Method;
 	headers?: HeadersInit;
