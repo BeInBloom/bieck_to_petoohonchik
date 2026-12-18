@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { restoreSession } from './auth';
+import { restoreSession, setSession } from './auth';
 
 const url = new URL('http://127.0.0.1/');
 const cookies = {
@@ -46,4 +46,21 @@ it.each([
 	vi.stubGlobal('fetch', fetch);
 	expect(await restoreSession(cookies, url)).toEqual({ user: null, authUnavailable: true });
 	expect(cookies.delete).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('copies the session cookie with Secure=%s', (secure) => {
+	const headers = new Headers();
+	headers.append('set-cookie', 'other=private');
+	headers.append(
+		'set-cookie',
+		'session=abc-_123; HttpOnly; SameSite=lax; Path=/' + (secure ? '; Secure' : '')
+	);
+	const set = vi.fn();
+	expect(setSession({ set }, url, headers)).toBe(true);
+	expect(set).toHaveBeenCalledExactlyOnceWith('session', 'abc-_123', {
+		path: '/',
+		httpOnly: true,
+		sameSite: 'lax',
+		secure
+	});
 });

@@ -59,66 +59,20 @@ a {
 	gap: 1rem;
 }
 
-.app-header__brand-group {
-	display: flex;
-	align-items: center;
-	gap: 1.5rem;
-}
-
 .app-header__brand {
 	font-size: 1.125rem;
 	font-weight: 700;
-}
-
-.app-header__nav {
-	display: none;
-	gap: 1rem;
-	color: var(--text-muted);
-	font-size: 0.95rem;
-}
-
-.app-header__actions {
-	display: flex;
-	align-items: center;
-	gap: 0.75rem;
+	white-space: nowrap;
 }
 
 .app-header__user {
 	color: var(--text-muted);
 	font-size: 0.95rem;
-}
-
-.app-header__action {
-	border-radius: var(--radius);
-	padding: 0.625rem 0.875rem;
-	font-size: 0.95rem;
-	line-height: 1;
-}
-
-.app-header__action--ghost {
-	color: var(--text-muted);
-}
-
-.app-header__action--secondary {
-	border: 1px solid var(--border);
-	background: var(--surface);
-}
-
-.app-header__action--primary {
-	background: var(--primary);
-	color: white;
-}
-
-.app-header__action--primary:hover {
-	background: var(--primary-hover);
+	overflow-wrap: anywhere;
 }
 
 @media (min-width: 640px) {
 	.app-header__inner {
 		padding: 1rem 1.5rem;
-	}
-
-	.app-header__nav {
-		display: flex;
 	}
 }

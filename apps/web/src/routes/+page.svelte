@@ -1,55 +1,86 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import Button from '$lib/ui/forms/Button.svelte';
 	import FormField from '$lib/ui/forms/FormField.svelte';
 	import TextField from '$lib/ui/forms/TextField.svelte';
 	import PageContainer from '$lib/ui/layout/PageContainer.svelte';
+	import type { PageProps } from './$types';
+
+	let { data, form }: PageProps = $props();
+	let submitting = $state(false);
+
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (submitting) return cancel();
+		submitting = true;
+		return async ({ update }) => {
+			try {
+				await update();
+			} finally {
+				submitting = false;
+			}
+		};
+	};
 </script>
 
 <PageContainer narrow={true}>
 	<section class="login-page">
 		<div class="login-panel">
 			<header class="login-panel__header">
-				<p class="login-panel__eyebrow">Вход</p>
-				<h1 class="login-panel__title">Войти в аккаунт</h1>
-				<p class="login-panel__description">
-					Продолжай работу с объявлениями и пользовательскими действиями.
-				</p>
+				{#if data.user}
+					<p class="login-panel__eyebrow">Аккаунт</p>
+					<h1 class="login-panel__title">Вы вошли в аккаунт</h1>
+					<p class="login-panel__description">{data.user.email}</p>
+				{:else}
+					<p class="login-panel__eyebrow">Вход</p>
+					<h1 class="login-panel__title">Войти в аккаунт</h1>
+					<p class="login-panel__description">
+						Продолжай работу с объявлениями и пользовательскими действиями.
+					</p>
+				{/if}
 			</header>
 
-			<form method="post" class="login-form">
-				<FormField id="email" label="Email">
-					{#snippet children()}
+			<form
+				method="post"
+				action={data.user ? '?/logout' : '?/login'}
+				class="login-form"
+				use:enhance={submit}
+			>
+				{#if !data.user}
+					<FormField id="email" label="Email">
 						<TextField
 							id="email"
 							name="email"
 							type="email"
 							placeholder="user@example.com"
 							autocomplete="email"
+							required
 						/>
-					{/snippet}
-				</FormField>
-
-				<FormField id="password" label="Пароль">
-					{#snippet children()}
+					</FormField>
+					<FormField id="password" label="Пароль">
 						<TextField
 							id="password"
 							name="password"
 							type="password"
 							placeholder="Введите пароль"
 							autocomplete="current-password"
+							required
 						/>
-					{/snippet}
-				</FormField>
-
+					</FormField>
+				{/if}
+				{#if form?.message && !data.authUnavailable}
+					<p class="login-form__error" role="alert">{form.message}</p>
+				{/if}
 				<div class="login-form__actions">
-					<Button type="submit" disabled>Войти</Button>
+					<Button type="submit" disabled={submitting}>
+						{#if data.user}
+							{submitting ? 'Выходим…' : 'Выйти'}
+						{:else}
+							{submitting ? 'Входим…' : 'Войти'}
+						{/if}
+					</Button>
 				</div>
 			</form>
-
-			<p class="login-panel__footer">
-				Нет аккаунта?
-				<a href="/register">Зарегистрироваться</a>
-			</p>
 		</div>
 	</section>
 </PageContainer>
@@ -102,15 +133,8 @@
 		padding-top: 0.5rem;
 	}
 
-	.login-panel__footer {
-		margin: 0;
-		font-size: 0.95rem;
-		color: var(--text-muted);
-	}
-
-	.login-panel__footer a {
-		color: var(--primary);
-		font-weight: 600;
+	.login-form__error {
+		color: #a12621;
 	}
 
 	@media (min-width: 640px) {

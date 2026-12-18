@@ -8,6 +8,7 @@
 		value = '',
 		placeholder = '',
 		autocomplete,
+		required = false,
 		disabled = false
 	}: {
 		id: string;
@@ -16,11 +17,22 @@
 		value?: string;
 		placeholder?: string;
 		autocomplete?: FullAutoFill;
+		required?: boolean;
 		disabled?: boolean;
 	} = $props();
 </script>
 
-<input class="text-field" {id} {name} {type} {value} {placeholder} {autocomplete} {disabled} />
+<input
+	class="text-field"
+	{id}
+	{name}
+	{type}
+	{value}
+	{placeholder}
+	{autocomplete}
+	{disabled}
+	{required}
+/>
 
 <style>
 	.text-field {

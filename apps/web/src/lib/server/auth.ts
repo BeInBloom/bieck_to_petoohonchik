@@ -44,3 +44,21 @@ export async function restoreSession(
 	}
 	return { user: null, authUnavailable: true };
 }
+
+export function setSession(cookies: Pick<Cookies, 'set'>, url: URL, headers: Headers): boolean {
+	const cookie = headers.getSetCookie().find((value) => value.startsWith('session='));
+	if (!cookie) return false;
+
+	const [pair, ...attributes] = cookie.split(';');
+	const token = pair.slice('session='.length);
+	if (!/^[\w-]+$/.test(token)) return false;
+
+	cookies.set('session', token, {
+		path: '/',
+		httpOnly: true,
+		sameSite: 'lax',
+		secure:
+			url.protocol === 'https:' || attributes.some((attr) => attr.trim().toLowerCase() === 'secure')
+	});
+	return true;
+}
