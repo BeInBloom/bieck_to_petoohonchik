@@ -189,3 +189,43 @@ def test_logout_is_idempotent_without_session_cookie(client: TestClient) -> None
     assert response.status_code == 204
     assert "session=" in response.headers["set-cookie"]
     assert "Max-Age=0" in response.headers["set-cookie"]
+
+
+def test_secure_session_cookie(monkeypatch, db_session_factory) -> None:
+    from app.asgi import create_app
+
+    monkeypatch.setenv("APP_SESSION_COOKIE_SECURE", "true")
+    with TestClient(create_app(), base_url="https://testserver") as client:
+        response = client.post(
+            "/auth/register",
+            json={"email": "user@example.com", "display_name": "User", "password": "test-secret"},
+        )
+        for result in (response, client.post("/auth/logout")):
+            cookie = result.headers["set-cookie"]
+            assert "Secure" in cookie and "HttpOnly" in cookie and "SameSite=lax" in cookie
+
+
+def test_auth_logs_status_without_secrets(client: TestClient, caplog) -> None:
+    credentials = {"email": "private@example.com", "password": "secret-password"}
+    registered = client.post("/auth/register", json={**credentials, "display_name": "User"})
+    logged_in = client.post("/auth/login", json=credentials)
+    assert "status_code=201" in caplog.text
+    assert "status_code=200" in caplog.text
+    for secret in (
+        *credentials.values(),
+        "$argon2",
+        registered.cookies["session"],
+        logged_in.cookies["session"],
+    ):
+        assert secret not in caplog.text
+
+
+def test_server_error_is_logged_without_exception_contents(client, monkeypatch, caplog) -> None:
+    async def fail_query(*args, **kwargs):
+        raise RuntimeError("sensitive SQL parameters")
+
+    monkeypatch.setattr(AsyncSession, "execute", fail_query)
+    assert client.get("/health/db").status_code == 500
+    assert "RuntimeError" in caplog.text
+    assert "fail_query" in caplog.text
+    assert "sensitive SQL parameters" not in caplog.text

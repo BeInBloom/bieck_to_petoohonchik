@@ -1,4 +1,5 @@
-from typing import Tuple
+import logging
+from traceback import walk_tb
 
 from advanced_alchemy.extensions.litestar import (
     AsyncSessionConfig,
@@ -7,9 +8,10 @@ from advanced_alchemy.extensions.litestar import (
 )
 from litestar import Litestar
 from litestar.di import Provide
+from litestar.exceptions import HTTPException
 from litestar.logging import LoggingConfig
 from litestar.middleware.logging import LoggingMiddlewareConfig
-from litestar.types import ControllerRouterHandler, Middleware
+from litestar.types import ControllerRouterHandler, Middleware, Scope
 
 from app.config import Settings
 from app.http.controllers import (
@@ -25,11 +27,22 @@ from app.http.providers import (
 )
 
 
-def get_logging_config() -> Tuple[LoggingConfig, Middleware]:
+async def log_server_error(exc: Exception, scope: Scope) -> None:
+    if isinstance(exc, HTTPException) and exc.status_code < 500:
+        return
+
+    # Never format exception messages, SQL parameters, source lines or locals.
+    frames = [f"{frame.f_code.co_name}:{line}" for frame, line in walk_tb(exc.__traceback__)]
+    logging.getLogger("app.http").error(
+        "Server error %s in %s", type(exc).__name__, " -> ".join(frames)
+    )
+
+
+def get_logging_config() -> tuple[LoggingConfig, Middleware]:
     log_config = LoggingConfig(
-        root={"level": "DEBUG", "handlers": ["queue_listener"]},
+        root={"level": "INFO", "handlers": ["queue_listener"]},
+        loggers={"aiosqlite": {"level": "WARNING"}, "sqlalchemy": {"level": "WARNING"}},
         formatters={"standard": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
-        # Отключит реальные 500-ки, но litestar нет разделения на норм ошибки и "жопа отвалилась"
         log_exceptions="never",
     )
 
@@ -37,7 +50,7 @@ def get_logging_config() -> Tuple[LoggingConfig, Middleware]:
         logger_name="app.http",
         exclude=["/health"],
         request_log_fields=("method", "path"),
-        response_log_fields=("status_code"),
+        response_log_fields=("status_code",),
     )
 
     return log_config, req_logging.middleware
@@ -75,7 +88,11 @@ def create_app() -> Litestar:
         logging_config=log_conf,
         route_handlers=get_handlers(),
         plugins=[alchemy],
-        dependencies=get_dependencies(),
+        dependencies={
+            **get_dependencies(),
+            "settings": Provide(lambda: settings, sync_to_thread=False),
+        },
+        after_exception=[log_server_error],
         middleware=[log_middleware],
     )
 

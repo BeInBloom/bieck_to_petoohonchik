@@ -9,6 +9,7 @@ from litestar.status_codes import (
     HTTP_204_NO_CONTENT,
 )
 
+from app.config import Settings
 from app.domain import User
 from app.http.schemas.auth import AuthResponse, LoginRequest, RegisterRequest, UserRead
 from app.http.service_exception_mapper import service_exception_mapper
@@ -26,11 +27,12 @@ class AuthController(Controller):
     async def register(
         self,
         data: RegisterRequest,
+        settings: Annotated[Settings, Dependency(skip_validation=True)],
         auth_service: Annotated[AuthServiceContract, Dependency(skip_validation=True)],
     ) -> Response[AuthResponse]:
         try:
             result = await auth_service.register(
-                email=str(data.email),
+                email=data.email,
                 display_name=data.display_name,
                 password=data.password,
             )
@@ -40,18 +42,19 @@ class AuthController(Controller):
         return Response(
             AuthResponse(user=UserRead.validate_value(result.user)),
             status_code=HTTP_201_CREATED,
-            cookies=[self._build_session_cookie(result.session_token)],
+            cookies=[self._build_session_cookie(settings, result.session_token)],
         )
 
     @post("/login", status_code=HTTP_200_OK)
     async def login(
         self,
         data: LoginRequest,
+        settings: Annotated[Settings, Dependency(skip_validation=True)],
         auth_service: Annotated[AuthServiceContract, Dependency(skip_validation=True)],
     ) -> Response[AuthResponse]:
         try:
             result = await auth_service.login(
-                email=str(data.email),
+                email=data.email,
                 password=data.password,
             )
         except ServiceError as error:
@@ -60,13 +63,14 @@ class AuthController(Controller):
         return Response(
             AuthResponse(user=UserRead.validate_value(result.user)),
             status_code=HTTP_200_OK,
-            cookies=[self._build_session_cookie(result.session_token)],
+            cookies=[self._build_session_cookie(settings, result.session_token)],
         )
 
     @post("/logout", status_code=HTTP_204_NO_CONTENT)
     async def logout(
         self,
         request: Request,
+        settings: Annotated[Settings, Dependency(skip_validation=True)],
         auth_service: Annotated[AuthServiceContract, Dependency(skip_validation=True)],
     ) -> Response[None]:
         session_token = request.cookies.get(self.SESSION_COOKIE_NAME)
@@ -77,7 +81,7 @@ class AuthController(Controller):
         return Response(
             None,
             status_code=HTTP_204_NO_CONTENT,
-            cookies=[self._build_logout_cookie()],
+            cookies=[self._build_session_cookie(settings)],
         )
 
     @get("/me", status_code=HTTP_200_OK)
@@ -87,21 +91,13 @@ class AuthController(Controller):
     ) -> UserRead:
         return UserRead.validate_value(required_current_user)
 
-    def _build_session_cookie(self, session_token: str) -> Cookie:
+    def _build_session_cookie(self, settings: Settings, session_token: str = "") -> Cookie:
         return Cookie(
             key=self.SESSION_COOKIE_NAME,
             value=session_token,
             httponly=True,
+            secure=settings.session_cookie_secure,
             samesite="lax",
             path=self.SESSION_COOKIE_PATH,
-        )
-
-    def _build_logout_cookie(self) -> Cookie:
-        return Cookie(
-            key=self.SESSION_COOKIE_NAME,
-            value="",
-            httponly=True,
-            samesite="lax",
-            path=self.SESSION_COOKIE_PATH,
-            max_age=0,
+            max_age=None if session_token else 0,
         )

@@ -16,7 +16,7 @@
 				</p>
 			</header>
 
-			<form class="login-form">
+			<form method="post" class="login-form">
 				<FormField id="email" label="Email">
 					{#snippet children()}
 						<TextField
@@ -42,7 +42,7 @@
 				</FormField>
 
 				<div class="login-form__actions">
-					<Button type="submit">Войти</Button>
+					<Button type="submit" disabled>Войти</Button>
 				</div>
 			</form>
 

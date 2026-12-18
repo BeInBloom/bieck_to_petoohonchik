@@ -317,3 +317,27 @@ def test_post_ad_returns_404_when_category_not_found(
 
     assert response.status_code == 404
     assert _count_ads(db_session_factory) == 0
+
+
+def test_deactivated_user_loses_access_to_protected_routes(
+    client: TestClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    _register_user(client)
+    _seed_category(db_session_factory)
+
+    async def deactivate_user() -> None:
+        async with db_session_factory.begin() as session:
+            user = await session.scalar(select(User))
+            assert user is not None
+            user.is_active = False
+
+    asyncio.run(deactivate_user())
+
+    assert client.get("/auth/me").status_code == 401
+    response = client.post(
+        "/ads",
+        json={"title": "Puppy", "description": "Healthy puppy", "price_minor": 1, "category_id": 1},
+    )
+    assert response.status_code == 401
+    assert _count_ads(db_session_factory) == 0

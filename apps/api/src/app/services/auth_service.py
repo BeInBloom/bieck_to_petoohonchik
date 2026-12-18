@@ -83,7 +83,8 @@ class AuthService(AuthServiceContract):
         if user_id is None:
             return None
 
-        return await self._user_repo.get_user_by_id(user_id)
+        user = await self._user_repo.get_user_by_id(user_id)
+        return user if user and user.is_active else None
 
     def _ensure_user_can_login(self, user: User | None, password: str) -> User:
         if user is None:

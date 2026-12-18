@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_name: str = "litestar-bb-api"
     app_env: str = "dev"
     debug: bool = True
+    session_cookie_secure: bool = False
     data_dir: Path = Path("db")
     sqlite_filename: str = "app.db"
 
