@@ -1,4 +1,3 @@
-import sqlite3
 from abc import ABC, abstractmethod
 
 from sqlalchemy import select
@@ -6,7 +5,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain import User, UserRole
-from app.services.exceptions import UserAlreadyExistsError
+
+
+class DuplicateUserEmailError(Exception):
+    pass
 
 
 class UserRepositoryContract(ABC):
@@ -15,6 +17,9 @@ class UserRepositoryContract(ABC):
 
     @abstractmethod
     async def get_user_by_email(self, email: str) -> User | None: ...
+
+    @abstractmethod
+    async def get_user_by_id_for_update(self, id: int) -> User | None: ...
 
     @abstractmethod
     async def create_user(
@@ -41,6 +46,11 @@ class UserRepository(UserRepositoryContract):
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_user_by_id_for_update(self, id: int) -> User | None:
+        stmt = select(User).where(User.id == id).with_for_update()
+        result = await self._db_session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def create_user(
         self,
         *,
@@ -60,12 +70,11 @@ class UserRepository(UserRepositoryContract):
             await self._db_session.flush()
         except IntegrityError as error:
             if (
-                isinstance(error.orig, sqlite3.IntegrityError)
-                and getattr(error.orig, "sqlite_errorcode", None)
-                == sqlite3.SQLITE_CONSTRAINT_UNIQUE
-                and str(error.orig) == "UNIQUE constraint failed: user.email"
+                getattr(error.orig, "sqlstate", None) == "23505"
+                and getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+                == "ix_user_email"
             ):
-                raise UserAlreadyExistsError() from error
+                raise DuplicateUserEmailError() from error
             raise
 
         return user

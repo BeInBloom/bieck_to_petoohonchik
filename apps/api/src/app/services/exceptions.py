@@ -2,6 +2,10 @@ class ServiceError(Exception):
     pass
 
 
+class InvalidAdPriceError(ServiceError):
+    pass
+
+
 class CategoryNotFoundError(ServiceError):
     pass
 
@@ -13,8 +17,4 @@ class UserAlreadyExistsError(ServiceError):
 
 
 class InvalidCredentialsError(ServiceError):
-    pass
-
-
-class InactiveUserError(ServiceError):
     pass

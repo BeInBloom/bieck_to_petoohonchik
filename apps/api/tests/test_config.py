@@ -1,10 +1,8 @@
-from pathlib import Path
-
 from app.config import Settings
 
 
-def test_settings_build_sqlite_database_url() -> None:
-    settings = Settings(data_dir=Path("var"), sqlite_filename="app.db")
+def test_settings_read_database_url_from_environment(monkeypatch) -> None:
+    database_url = "postgresql+psycopg://pets:pets@127.0.0.1:5432/pets_test"
+    monkeypatch.setenv("APP_DATABASE_URL", database_url)
 
-    assert settings.sqlite_path == Path("var/app.db")
-    assert settings.database_url == "sqlite+aiosqlite:///var/app.db"
+    assert Settings().database_url == database_url

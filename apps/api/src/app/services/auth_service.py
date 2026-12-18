@@ -1,14 +1,16 @@
 from abc import ABC, abstractmethod
 
 from app.domain import User
-from app.repositories.user_repository import UserRepositoryContract
+from app.repositories.user_repository import DuplicateUserEmailError, UserRepositoryContract
 from app.security.password_hasher import PasswordHasher
-from app.services.exceptions import (
-    InactiveUserError,
-    InvalidCredentialsError,
-)
+from app.services.exceptions import InvalidCredentialsError, UserAlreadyExistsError
 from app.services.models import AuthResult
 from app.services.session_service import SessionServiceContract
+
+_DUMMY_PASSWORD_HASH = (
+    "$argon2id$v=19$m=65536,t=3,p=4$O0zTa/IUgU6SMK65oBDmMQ$"
+    "0dwBhnZAul34OJCYUzZaEqLm0N5KHFOroZtVAPkKAsw"
+)
 
 
 class AuthServiceContract(ABC):
@@ -54,11 +56,15 @@ class AuthService(AuthServiceContract):
         display_name: str,
         password: str,
     ) -> AuthResult:
-        user = await self._user_repo.create_user(
-            email=email,
-            display_name=display_name,
-            password_hash=await self._password_hasher.hash(password),
-        )
+        try:
+            user = await self._user_repo.create_user(
+                email=email.strip().casefold(),
+                display_name=display_name,
+                password_hash=await self._password_hasher.hash(password),
+            )
+        except DuplicateUserEmailError as error:
+            raise UserAlreadyExistsError() from error
+
         session_token = await self._session_service.create_for_user(user.id)
         return AuthResult(user=user, session_token=session_token)
 
@@ -68,10 +74,21 @@ class AuthService(AuthServiceContract):
         email: str,
         password: str,
     ) -> AuthResult:
-        user = await self._user_repo.get_user_by_email(email)
-        user = await self._ensure_user_can_login(user, password)
-        session_token = await self._session_service.create_for_user(user.id)
+        user = await self._user_repo.get_user_by_email(email.strip().casefold())
 
+        if user is None:
+            await self._password_hasher.verify(_DUMMY_PASSWORD_HASH, password)
+            raise InvalidCredentialsError()
+
+        if not await self._password_hasher.verify(user.password_hash, password):
+            raise InvalidCredentialsError()
+
+        user = await self._user_repo.get_user_by_id_for_update(user.id)
+
+        if user is None or not user.is_active:
+            raise InvalidCredentialsError()
+
+        session_token = await self._session_service.create_for_user(user.id)
         return AuthResult(user=user, session_token=session_token)
 
     async def logout(self, raw_session_token: str) -> None:
@@ -85,15 +102,3 @@ class AuthService(AuthServiceContract):
 
         user = await self._user_repo.get_user_by_id(user_id)
         return user if user and user.is_active else None
-
-    async def _ensure_user_can_login(self, user: User | None, password: str) -> User:
-        if user is None:
-            raise InvalidCredentialsError()
-
-        if not user.is_active:
-            raise InactiveUserError()
-
-        if not await self._password_hasher.verify(user.password_hash, password):
-            raise InvalidCredentialsError()
-
-        return user

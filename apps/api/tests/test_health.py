@@ -12,19 +12,15 @@ def test_healthcheck_returns_ok() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_db_healthcheck_returns_ok(monkeypatch, tmp_path) -> None:
-    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("APP_SQLITE_FILENAME", "test.db")
-
-    with TestClient(app=create_app()) as client:
-        response = client.get("/health/db")
+def test_db_healthcheck_returns_ok(client: TestClient) -> None:
+    response = client.get("/health/db")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "db": "ok"}
 
 
 def test_db_healthcheck_returns_unexpected_when_query_result_is_not_one(
-    monkeypatch, tmp_path
+    client: TestClient, monkeypatch
 ) -> None:
     class FakeResult:
         @staticmethod
@@ -34,12 +30,9 @@ def test_db_healthcheck_returns_unexpected_when_query_result_is_not_one(
     async def fake_execute(self, statement):
         return FakeResult()
 
-    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("APP_SQLITE_FILENAME", "test.db")
     monkeypatch.setattr(AsyncSession, "execute", fake_execute)
 
-    with TestClient(app=create_app()) as client:
-        response = client.get("/health/db")
+    response = client.get("/health/db")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "db": "unexpected"}

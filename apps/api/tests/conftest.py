@@ -6,6 +6,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from litestar.testing import TestClient
+from scripts.test_database import temporary_database
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.asgi import create_app
@@ -14,11 +15,11 @@ from app.db.engine import create_database_engine
 
 
 @pytest.fixture()
-def test_settings(monkeypatch, tmp_path) -> Settings:
-    monkeypatch.setenv("APP_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("APP_SQLITE_FILENAME", "test.db")
-    monkeypatch.setenv("APP_SESSION_COOKIE_SECURE", "false")
-    return Settings()
+def test_settings(monkeypatch) -> Generator[Settings, None, None]:
+    with temporary_database() as database_url:
+        monkeypatch.setenv("APP_DATABASE_URL", database_url)
+        monkeypatch.setenv("APP_SESSION_COOKIE_SECURE", "false")
+        yield Settings()
 
 
 @pytest.fixture()
@@ -37,12 +38,12 @@ def db_session_factory(
         yield session_factory
     finally:
         asyncio.run(engine.dispose())
-        command.downgrade(alembic_config, "base")
 
 
 @pytest.fixture()
 def client(
     db_session_factory: async_sessionmaker[AsyncSession],
+    test_settings: Settings,
 ) -> Generator[TestClient, None, None]:
-    with TestClient(app=create_app()) as test_client:
+    with TestClient(app=create_app(settings=test_settings)) as test_client:
         yield test_client

@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from app.domain import Ad
 from app.repositories.ad_repository import AdRepositoryContract
 from app.repositories.category_repository import CategoryRepositoryContract
-from app.services.exceptions import CategoryNotFoundError
+from app.services.exceptions import CategoryNotFoundError, InvalidAdPriceError
 from app.services.models import AdsPage
 
 
@@ -39,7 +39,8 @@ class AdService(AdServiceContract):
         return await self._ad_repo.get_ad(id)
 
     async def list_ads(self, limit: int, offset: int) -> AdsPage:
-        return await self._ad_repo.list_ads(limit, offset)
+        items, total = await self._ad_repo.list_ads(limit, offset)
+        return AdsPage(items=items, total=total, limit=limit, offset=offset)
 
     async def create_ad(
         self,
@@ -50,6 +51,9 @@ class AdService(AdServiceContract):
         category_id: int,
         owner_id: int,
     ) -> int:
+        if price_minor < 0:
+            raise InvalidAdPriceError
+
         category = await self._category_repo.get_category_by_id(category_id)
 
         if category is None:

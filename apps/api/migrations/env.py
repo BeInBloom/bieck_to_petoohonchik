@@ -4,8 +4,9 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.config import Settings
+from app.db.base import Base
 from app.db.engine import create_database_engine
-from app.domain import User
+from app.domain import Ad, Category, Session, User  # noqa: F401
 
 settings = Settings()
 
@@ -19,7 +20,7 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-target_metadata = User.metadata
+target_metadata = Base.metadata
 
 
 def do_run_migrations(connection) -> None:
@@ -61,7 +62,6 @@ def run_migrations_offline() -> None:
 async def run_async_migrations() -> None:
     """Run migrations in 'online' mode."""
 
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
     connectable = create_database_engine(settings.database_url)
     try:
         async with connectable.connect() as connection:

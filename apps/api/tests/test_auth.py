@@ -108,6 +108,21 @@ def test_login_returns_401_for_invalid_credentials(
     )
 
     assert response.status_code == 401
+    assert response.json()["detail"] == "invalid credentials"
+
+
+def test_login_returns_401_for_missing_user(client: TestClient) -> None:
+    response = client.post(
+        "/auth/login",
+        json={
+            "email": "missing@example.com",
+            "password": "secret-password",
+        },
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "invalid credentials"
+    assert "set-cookie" not in response.headers
 
 
 def test_login_returns_401_for_inactive_user(
@@ -125,6 +140,7 @@ def test_login_returns_401_for_inactive_user(
     )
 
     assert response.status_code == 401
+    assert response.json()["detail"] == "invalid credentials"
     assert "set-cookie" not in response.headers
 
 

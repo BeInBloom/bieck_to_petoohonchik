@@ -42,7 +42,7 @@ async def log_server_error(exc: Exception, scope: Scope) -> None:
 def get_logging_config() -> tuple[LoggingConfig, Middleware]:
     log_config = LoggingConfig(
         root={"level": "INFO", "handlers": ["queue_listener"]},
-        loggers={"aiosqlite": {"level": "WARNING"}, "sqlalchemy": {"level": "WARNING"}},
+        loggers={"sqlalchemy": {"level": "WARNING"}},
         formatters={"standard": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"}},
         log_exceptions="never",
     )
@@ -69,9 +69,8 @@ def get_handlers() -> list[ControllerRouterHandler]:
     return [HealthController, CategoriesController, AdsController, AuthController]
 
 
-def create_app() -> Litestar:
-    settings = Settings()
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+def create_app(settings: Settings | None = None) -> Litestar:
+    settings = settings or Settings()
 
     session_config = AsyncSessionConfig(expire_on_commit=False)
     alchemy_config = SQLAlchemyAsyncConfig(
@@ -79,7 +78,10 @@ def create_app() -> Litestar:
         session_config=session_config,
         before_send_handler="autocommit",
         create_all=False,
+        engine_dependency_key="db_engine",
+        engine_app_state_key="db_engine",
     )
+    alchemy_config.engine_dependency_key = alchemy_config.engine_app_state_key
 
     alchemy = SQLAlchemyPlugin(config=alchemy_config)
 

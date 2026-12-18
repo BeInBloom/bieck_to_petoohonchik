@@ -4,7 +4,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain import Ad
-from app.services.models import AdsPage
 
 
 class AdRepositoryContract(ABC):
@@ -12,7 +11,7 @@ class AdRepositoryContract(ABC):
     async def get_ad(self, id: int) -> Ad | None: ...
 
     @abstractmethod
-    async def list_ads(self, limit: int, offset: int) -> AdsPage: ...
+    async def list_ads(self, limit: int, offset: int) -> tuple[list[Ad], int]: ...
 
     @abstractmethod
     async def create_ad(
@@ -35,7 +34,7 @@ class AdRepository(AdRepositoryContract):
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def list_ads(self, limit: int, offset: int) -> AdsPage:
+    async def list_ads(self, limit: int, offset: int) -> tuple[list[Ad], int]:
         base_stmt = select(Ad).where(Ad.deleted_at.is_(None))
 
         total_stmt = select(func.count()).select_from(
@@ -50,12 +49,7 @@ class AdRepository(AdRepositoryContract):
         items_result = await self._db_session.execute(items_stmt)
         items = list(items_result.scalars().all())
 
-        return AdsPage(
-            items=items,
-            total=total,
-            limit=limit,
-            offset=offset,
-        )
+        return items, total
 
     async def create_ad(
         self,

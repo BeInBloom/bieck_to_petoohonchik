@@ -1,8 +1,11 @@
 import asyncio
 import threading
 import time
+from typing import Literal
 
 import pytest
+from argon2 import PasswordHasher as Argon2PasswordHasher
+from argon2.exceptions import VerifyMismatchError
 
 from app.security.password_hasher import PasswordHasher
 
@@ -38,14 +41,16 @@ async def test_hash_and_verify_share_two_worker_threads() -> None:
     loop_thread = threading.get_ident()
     workers = set()
 
-    class RecordingHasher:
-        def hash(self, password):
+    class RecordingHasher(Argon2PasswordHasher):
+        def hash(self, password: str | bytes, *, salt: bytes | None = None) -> str:
             workers.add(threading.get_ident())
             time.sleep(0.02)
             return "encoded"
 
-        def verify(self, encoded, password):
-            return self.hash(password) == encoded
+        def verify(self, hash: str | bytes, password: str | bytes) -> Literal[True]:
+            if self.hash(password) != hash:
+                raise VerifyMismatchError
+            return True
 
     await asyncio.gather(
         *(PasswordHasher(RecordingHasher()).hash("password") for _ in range(4)),

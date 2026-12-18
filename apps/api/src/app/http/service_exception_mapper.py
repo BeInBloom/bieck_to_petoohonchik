@@ -2,11 +2,11 @@ from collections.abc import Callable
 from typing import Never, TypeAlias
 
 from litestar.exceptions import ClientException, HTTPException, NotAuthorizedException
-from litestar.status_codes import HTTP_404_NOT_FOUND, HTTP_409_CONFLICT
+from litestar.status_codes import HTTP_400_BAD_REQUEST, HTTP_404_NOT_FOUND, HTTP_409_CONFLICT
 
 from app.services.exceptions import (
     CategoryNotFoundError,
-    InactiveUserError,
+    InvalidAdPriceError,
     InvalidCredentialsError,
     ServiceError,
     UserAlreadyExistsError,
@@ -23,7 +23,7 @@ class ServiceExceptionMapper:
         self._mapping = mapping or {
             UserAlreadyExistsError: self._map_user_already_exists,
             InvalidCredentialsError: self._map_invalid_credentials,
-            InactiveUserError: self._map_inactive_user,
+            InvalidAdPriceError: self._map_invalid_ad_price,
             CategoryNotFoundError: self._map_category_not_found,
         }
 
@@ -40,8 +40,8 @@ class ServiceExceptionMapper:
     def _map_invalid_credentials(self, _: ServiceError) -> HTTPException:
         return NotAuthorizedException("invalid credentials")
 
-    def _map_inactive_user(self, _: ServiceError) -> HTTPException:
-        return NotAuthorizedException("user is inactive")
+    def _map_invalid_ad_price(self, _: ServiceError) -> HTTPException:
+        return ClientException("invalid ad price", status_code=HTTP_400_BAD_REQUEST)
 
     def _map_category_not_found(self, _: ServiceError) -> HTTPException:
         return ClientException("category not found", status_code=HTTP_404_NOT_FOUND)

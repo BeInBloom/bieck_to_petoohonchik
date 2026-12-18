@@ -37,6 +37,11 @@ Avoid:
 - bypassing service or repository boundaries without a clear reason
 - introducing parallel architectural patterns for the same concern
 
+## Database
+
+PostgreSQL is the only supported database for runtime, tests, and E2E.
+Do not add SQLite-specific runtime paths or test fallbacks.
+
 ## Migrations
 
 Treat schema changes as migration work.
@@ -45,6 +50,7 @@ Rules:
 - represent persistent schema changes through Alembic migrations
 - do not hand-wave database changes in code without matching migration intent
 - keep migrations aligned with the current backend model behavior
+- verify migrations and database-dependent behavior on PostgreSQL
 
 ## Legacy Guidance
 
