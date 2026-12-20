@@ -1,15 +1,19 @@
-import { env } from '$env/dynamic/private';
 import type { Cookies } from '@sveltejs/kit';
 import type { CurrentUser } from '$lib/api/auth';
+import { serverApiBaseUrl } from './api';
 
-export function authRequest(path: string, session?: string, init: RequestInit = {}) {
-	const baseUrl = env.API_BASE_URL || 'http://127.0.0.1:8000';
+export function authRequest(
+	path: string,
+	session?: string,
+	init: RequestInit = {},
+	fetcher: typeof fetch = fetch
+) {
 	const headers = new Headers(init.headers);
 	headers.set('accept', 'application/json');
 	if (session) headers.set('cookie', `session=${encodeURIComponent(session)}`);
 
 	// Use server fetch so SvelteKit won't inherit browser cookies or authorization headers.
-	return fetch(`${baseUrl}${path}`, {
+	return fetcher(`${serverApiBaseUrl()}${path}`, {
 		...init,
 		headers,
 		redirect: 'error',

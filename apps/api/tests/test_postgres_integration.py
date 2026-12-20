@@ -52,6 +52,7 @@ def test_http_persists_and_returns_large_prices(
         json={
             "title": "Puppy",
             "description": "Healthy puppy",
+            "contacts": "@owner",
             "price_minor": price_minor,
             "category_id": category_id,
         },
@@ -87,6 +88,7 @@ async def test_database_rejects_negative_price(
             Ad(
                 title="Puppy",
                 description="Healthy puppy",
+                contacts="@owner",
                 price_minor=-1,
                 category_id=category.id,
                 owner_id=owner.id,
@@ -157,6 +159,7 @@ async def test_persisted_timestamps_are_timezone_aware_utc(
         ad = Ad(
             title="Puppy",
             description="Healthy puppy",
+            contacts="@owner",
             price_minor=100,
             category_id=category.id,
             owner_id=user.id,

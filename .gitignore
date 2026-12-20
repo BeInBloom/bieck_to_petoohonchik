@@ -27,3 +27,5 @@ test-results
 *.sqlite-*
 *.sqlite3
 *.sqlite3-*
+
+apps/api/var/media/

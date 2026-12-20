@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-
+	/* eslint-disable svelte/no-navigation-without-resolve */
 	type FeatureItem = {
 		title: string;
 		description: string;
 		kicker?: string;
-		href?: Parameters<typeof resolve>[0];
+		href?: string;
 	};
 
 	type FeatureGridProps = {
@@ -41,7 +40,7 @@
 					<h3 class="feature-card__title">{item.title}</h3>
 					<p class="feature-card__description">{item.description}</p>
 					{#if item.href}
-						<a class="feature-card__link" href={resolve(item.href)}>Подробнее</a>
+						<a class="feature-card__link" href={item.href}>Подробнее</a>
 					{/if}
 				</article>
 			</li>

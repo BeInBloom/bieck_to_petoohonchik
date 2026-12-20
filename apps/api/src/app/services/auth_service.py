@@ -1,6 +1,10 @@
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 
 from app.domain import User
+from app.repositories.password_reset_token_repository import (
+    PasswordResetTokenRepositoryContract,
+)
 from app.repositories.user_repository import DuplicateUserEmailError, UserRepositoryContract
 from app.security.password_hasher import PasswordHasher
 from app.services.exceptions import InvalidCredentialsError, UserAlreadyExistsError
@@ -37,6 +41,16 @@ class AuthServiceContract(ABC):
     @abstractmethod
     async def get_current_user(self, raw_session_token: str) -> User | None: ...
 
+    @abstractmethod
+    async def change_password(
+        self,
+        *,
+        user_id: int,
+        current_session_token: str,
+        current_password: str,
+        new_password: str,
+    ) -> None: ...
+
 
 class AuthService(AuthServiceContract):
     def __init__(
@@ -44,10 +58,12 @@ class AuthService(AuthServiceContract):
         user_repo: UserRepositoryContract,
         session_service: SessionServiceContract,
         password_hasher: PasswordHasher,
+        password_reset_token_repo: PasswordResetTokenRepositoryContract,
     ) -> None:
         self._user_repo = user_repo
         self._session_service = session_service
         self._password_hasher = password_hasher
+        self._password_reset_token_repo = password_reset_token_repo
 
     async def register(
         self,
@@ -88,6 +104,9 @@ class AuthService(AuthServiceContract):
         if user is None or not user.is_active:
             raise InvalidCredentialsError()
 
+        if not await self._password_hasher.verify(user.password_hash, password):
+            raise InvalidCredentialsError()
+
         session_token = await self._session_service.create_for_user(user.id)
         return AuthResult(user=user, session_token=session_token)
 
@@ -102,3 +121,26 @@ class AuthService(AuthServiceContract):
 
         user = await self._user_repo.get_user_by_id(user_id)
         return user if user and user.is_active else None
+
+    async def change_password(
+        self,
+        *,
+        user_id: int,
+        current_session_token: str,
+        current_password: str,
+        new_password: str,
+    ) -> None:
+        user = await self._user_repo.get_user_by_id_for_update(user_id)
+        if user is None or not user.is_active:
+            raise InvalidCredentialsError()
+
+        if not await self._password_hasher.verify(user.password_hash, current_password):
+            raise InvalidCredentialsError()
+
+        password_hash = await self._password_hasher.hash(new_password)
+        await self._user_repo.update_password(user, password_hash)
+        await self._password_reset_token_repo.invalidate_active_tokens(
+            user.id,
+            datetime.now(timezone.utc),
+        )
+        await self._session_service.revoke_other_sessions(user.id, current_session_token)

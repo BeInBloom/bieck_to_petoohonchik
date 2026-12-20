@@ -1,9 +1,16 @@
 from abc import ABC, abstractmethod
 
-from sqlalchemy import select
+from sqlalchemy import column, exists, select, table
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain import Category
+
+_AD_TABLE = table("ad", column("category_id"))
+
+
+class DuplicateCategorySlugError(Exception):
+    pass
 
 
 class CategoryRepositoryContract(ABC):
@@ -15,6 +22,34 @@ class CategoryRepositoryContract(ABC):
 
     @abstractmethod
     async def get_category_by_id(self, id: int) -> Category | None: ...
+
+    @abstractmethod
+    async def create_category(
+        self,
+        *,
+        name: str,
+        slug: str,
+        parent_id: int | None,
+    ) -> Category: ...
+
+    @abstractmethod
+    async def update_category(
+        self,
+        category: Category,
+        *,
+        name: str,
+        slug: str,
+        parent_id: int | None,
+    ) -> Category: ...
+
+    @abstractmethod
+    async def delete_category(self, category: Category) -> None: ...
+
+    @abstractmethod
+    async def has_children(self, category_id: int) -> bool: ...
+
+    @abstractmethod
+    async def has_ads(self, category_id: int) -> bool: ...
 
 
 class CategoryRepository(CategoryRepositoryContract):
@@ -35,3 +70,55 @@ class CategoryRepository(CategoryRepositoryContract):
         stmt = select(Category).where(Category.id == id)
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def create_category(
+        self,
+        *,
+        name: str,
+        slug: str,
+        parent_id: int | None,
+    ) -> Category:
+        category = Category(name=name, slug=slug, parent_id=parent_id)
+        self._db_session.add(category)
+        await self._flush()
+        return category
+
+    async def update_category(
+        self,
+        category: Category,
+        *,
+        name: str,
+        slug: str,
+        parent_id: int | None,
+    ) -> Category:
+        category.name = name
+        category.slug = slug
+        category.parent_id = parent_id
+        await self._flush()
+        return category
+
+    async def delete_category(self, category: Category) -> None:
+        await self._db_session.delete(category)
+        await self._db_session.flush()
+
+    async def has_children(self, category_id: int) -> bool:
+        stmt = select(exists().where(Category.parent_id == category_id))
+        result = await self._db_session.execute(stmt)
+        return result.scalar_one()
+
+    async def has_ads(self, category_id: int) -> bool:
+        stmt = select(exists().where(_AD_TABLE.c.category_id == category_id))
+        result = await self._db_session.execute(stmt)
+        return result.scalar_one()
+
+    async def _flush(self) -> None:
+        try:
+            await self._db_session.flush()
+        except IntegrityError as error:
+            if (
+                getattr(error.orig, "sqlstate", None) == "23505"
+                and getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+                == "ix_category_slug"
+            ):
+                raise DuplicateCategorySlugError() from error
+            raise

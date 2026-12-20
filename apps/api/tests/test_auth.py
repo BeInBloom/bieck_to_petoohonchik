@@ -1,10 +1,16 @@
 import asyncio
+from unittest.mock import AsyncMock
 
+import pytest
+from litestar.exceptions import LitestarException
 from litestar.testing import TestClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import User
+from app.domain.password_reset_token import PasswordResetToken
 from app.security.password_hasher import PasswordHasher
+from app.services.password_reset_mailer import SMTPPasswordResetMailer
 
 
 def _seed_user(
@@ -245,3 +251,39 @@ def test_server_error_is_logged_without_exception_contents(client, monkeypatch, 
     assert "RuntimeError" in caplog.text
     assert "fail_query" in caplog.text
     assert "sensitive SQL parameters" not in caplog.text
+
+
+def test_smtp_failure_is_private_and_reset_can_be_requested_again(
+    client, db_session_factory, monkeypatch, caplog
+):
+    _seed_user(db_session_factory)
+    _seed_user(db_session_factory, email="inactive@example.com", is_active=False)
+    send = AsyncMock(side_effect=OSError("sensitive SMTP body"))
+    monkeypatch.setattr(SMTPPasswordResetMailer, "send_password_reset", send)
+    for name in ("user", "inactive", "missing", "user"):
+        result = client.post("/auth/password/reset", json={"email": f"{name}@example.com"})
+        assert result.status_code == 202
+        assert result.content == b""
+    assert send.await_count == 2
+    assert "Password reset delivery failed (OSError)" in caplog.text
+    assert "sensitive SMTP body" not in caplog.text
+    for call in send.await_args_list:
+        assert call.kwargs["raw_token"] not in caplog.text
+
+
+def test_failed_reset_commit_never_sends_email(client, db_session_factory, monkeypatch):
+    _seed_user(db_session_factory)
+    send = AsyncMock()
+    monkeypatch.setattr(SMTPPasswordResetMailer, "send_password_reset", send)
+    monkeypatch.setattr(
+        AsyncSession, "commit", AsyncMock(side_effect=RuntimeError("commit failed"))
+    )
+    with pytest.raises(LitestarException, match="after response started"):
+        client.post("/auth/password/reset", json={"email": "user@example.com"})
+    send.assert_not_awaited()
+
+    async def check_rollback():
+        async with db_session_factory() as session:
+            assert await session.scalar(select(PasswordResetToken)) is None
+
+    asyncio.run(check_rollback())

@@ -6,7 +6,15 @@ from alembic import context
 from app.config import Settings
 from app.db.base import Base
 from app.db.engine import create_database_engine
-from app.domain import Ad, Category, Session, User  # noqa: F401
+from app.domain import (  # noqa: F401
+    Ad,
+    AdImage,
+    Category,
+    Comment,
+    PasswordResetToken,
+    Session,
+    User,
+)
 
 settings = Settings()
 

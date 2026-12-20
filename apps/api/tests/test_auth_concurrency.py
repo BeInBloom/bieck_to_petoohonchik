@@ -5,13 +5,32 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import Session, User
+from app.domain.password_reset_token import PasswordResetToken
+from app.repositories.password_reset_token_repository import PasswordResetTokenRepository
 from app.repositories.session_repository import SessionRepository
 from app.repositories.user_repository import UserRepository
 from app.security.password_hasher import PasswordHasher
 from app.services.auth_service import AuthService
-from app.services.exceptions import UserAlreadyExistsError
+from app.services.exceptions import InvalidCredentialsError, UserAlreadyExistsError
 from app.services.models import AuthResult
+from app.services.password_reset_service import InvalidPasswordResetTokenError, PasswordResetService
 from app.services.session_service import SessionService
+
+
+class BlockingFirstVerificationPasswordHasher(PasswordHasher):
+    def __init__(self) -> None:
+        super().__init__()
+        self.first_verification_finished = asyncio.Event()
+        self.resume_verification = asyncio.Event()
+        self._verification_count = 0
+
+    async def verify(self, password_hash: str, password: str) -> bool:
+        verified = await super().verify(password_hash, password)
+        self._verification_count += 1
+        if self._verification_count == 1:
+            self.first_verification_finished.set()
+            await self.resume_verification.wait()
+        return verified
 
 
 def _build_auth_service(
@@ -24,6 +43,18 @@ def _build_auth_service(
         user_repository or UserRepository(session),
         SessionService(SessionRepository(session)),
         password_hasher or PasswordHasher(),
+        PasswordResetTokenRepository(session),
+    )
+
+
+def _build_password_reset_service(
+    session: AsyncSession,
+) -> PasswordResetService:
+    return PasswordResetService(
+        UserRepository(session),
+        PasswordResetTokenRepository(session),
+        SessionService(SessionRepository(session)),
+        PasswordHasher(),
     )
 
 
@@ -91,11 +122,15 @@ async def test_login_deactivation_race_token_stays_revoked_after_reactivation(
 
     password_verified = asyncio.Barrier(2)
     user_locked = asyncio.Event()
+    verification_count = 0
 
     class BarrierPasswordHasher(PasswordHasher):
         async def verify(self, password_hash: str, password: str) -> bool:
+            nonlocal verification_count
             verified = await super().verify(password_hash, password)
-            await password_verified.wait()
+            verification_count += 1
+            if verification_count == 1:
+                await password_verified.wait()
             return verified
 
     class LockNotifyingUserRepository(UserRepository):
@@ -134,3 +169,176 @@ async def test_login_deactivation_race_token_stays_revoked_after_reactivation(
             persisted_session = await session.scalar(select(Session))
             assert persisted_session is not None
             assert persisted_session.revoked_at is not None
+
+
+@pytest.mark.asyncio
+async def test_login_password_change_race_rejects_old_password_after_lock(
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with db_session_factory.begin() as session:
+        auth_service = _build_auth_service(session)
+        registered = await auth_service.register(
+            email="user@example.com",
+            display_name="User",
+            password="old-password",
+        )
+
+    password_hasher = BlockingFirstVerificationPasswordHasher()
+
+    async def login_with_old_password() -> AuthResult | None:
+        async with db_session_factory() as session:
+            auth_service = _build_auth_service(session, password_hasher=password_hasher)
+            try:
+                result = await auth_service.login(
+                    email="user@example.com",
+                    password="old-password",
+                )
+            except InvalidCredentialsError:
+                await session.rollback()
+                return None
+            await session.commit()
+            return result
+
+    async with asyncio.timeout(30):
+        login_task = asyncio.create_task(login_with_old_password())
+        await password_hasher.first_verification_finished.wait()
+
+        async with db_session_factory.begin() as session:
+            auth_service = _build_auth_service(session)
+            await auth_service.change_password(
+                user_id=registered.user.id,
+                current_session_token=registered.session_token,
+                current_password="old-password",
+                new_password="new-password",
+            )
+
+        password_hasher.resume_verification.set()
+        result = await login_task
+
+    assert result is None
+    async with db_session_factory() as session:
+        auth_service = _build_auth_service(session)
+        current_user = await auth_service.get_current_user(registered.session_token)
+        assert current_user is not None
+        session_count = await session.scalar(select(func.count()).select_from(Session))
+        assert session_count == 1
+
+
+@pytest.mark.asyncio
+async def test_login_password_reset_race_rejects_old_password_after_lock(
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with db_session_factory.begin() as session:
+        auth_service = _build_auth_service(session)
+        registered = await auth_service.register(
+            email="user@example.com",
+            display_name="User",
+            password="old-password",
+        )
+        message = await _build_password_reset_service(session).request_reset(
+            email=registered.user.email
+        )
+
+    assert message is not None
+    raw_token = message.raw_token
+    password_hasher = BlockingFirstVerificationPasswordHasher()
+
+    async def login_with_old_password() -> AuthResult | None:
+        async with db_session_factory() as session:
+            auth_service = _build_auth_service(session, password_hasher=password_hasher)
+            try:
+                result = await auth_service.login(
+                    email="user@example.com",
+                    password="old-password",
+                )
+            except InvalidCredentialsError:
+                await session.rollback()
+                return None
+            await session.commit()
+            return result
+
+    async with asyncio.timeout(30):
+        login_task = asyncio.create_task(login_with_old_password())
+        await password_hasher.first_verification_finished.wait()
+
+        async with db_session_factory.begin() as session:
+            await _build_password_reset_service(session).reset_password(
+                raw_token=raw_token,
+                new_password="new-password",
+            )
+
+        password_hasher.resume_verification.set()
+        result = await login_task
+
+    assert result is None
+    async with db_session_factory() as session:
+        active_session_count = await session.scalar(
+            select(func.count()).select_from(Session).where(Session.revoked_at.is_(None))
+        )
+        assert active_session_count == 0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_reset_requests_leave_one_active_token(db_session_factory):
+    async with db_session_factory.begin() as session:
+        session.add(User(email="user@example.com", display_name="User", password_hash="hash"))
+
+    barrier = asyncio.Barrier(2)
+
+    async def request_link():
+        async with db_session_factory.begin() as session:
+            await barrier.wait()
+            result = await _build_password_reset_service(session).request_reset(
+                email="user@example.com"
+            )
+            assert result is not None
+
+    async with asyncio.timeout(10):
+        await asyncio.gather(request_link(), request_link())
+    async with db_session_factory() as session:
+        tokens = (await session.scalars(select(PasswordResetToken))).all()
+        assert len(tokens) == 2
+        assert sum(token.used_at is None for token in tokens) == 1
+
+
+@pytest.mark.asyncio
+async def test_password_change_and_reset_serialize_on_user(db_session_factory):
+    async with db_session_factory.begin() as session:
+        registered = await _build_auth_service(session).register(
+            email="user@example.com", display_name="User", password="old-password"
+        )
+        message = await _build_password_reset_service(session).request_reset(
+            email=registered.user.email
+        )
+        assert message is not None
+        raw_token = message.raw_token
+
+    barrier = asyncio.Barrier(2)
+
+    async def change():
+        async with db_session_factory.begin() as session:
+            await barrier.wait()
+            await _build_auth_service(session).change_password(
+                user_id=registered.user.id,
+                current_session_token=registered.session_token,
+                current_password="old-password",
+                new_password="changed-password",
+            )
+
+    async def reset():
+        async with db_session_factory.begin() as session:
+            await barrier.wait()
+            await _build_password_reset_service(session).reset_password(
+                raw_token=raw_token, new_password="reset-password"
+            )
+
+    async with asyncio.timeout(10):
+        changed, reset_result = await asyncio.gather(change(), reset(), return_exceptions=True)
+    assert (changed is None and isinstance(reset_result, InvalidPasswordResetTokenError)) or (
+        isinstance(changed, InvalidCredentialsError) and reset_result is None
+    )
+    async with db_session_factory() as session:
+        token = await session.scalar(select(PasswordResetToken))
+        assert token is not None and token.used_at is not None
+        current = await _build_auth_service(session).get_current_user(registered.session_token)
+        assert (current is not None) == (changed is None)

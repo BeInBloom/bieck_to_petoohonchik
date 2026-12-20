@@ -15,9 +15,10 @@ from app.db.engine import create_database_engine
 
 
 @pytest.fixture()
-def test_settings(monkeypatch) -> Generator[Settings, None, None]:
+def test_settings(monkeypatch, tmp_path: Path) -> Generator[Settings, None, None]:
     with temporary_database() as database_url:
         monkeypatch.setenv("APP_DATABASE_URL", database_url)
+        monkeypatch.setenv("APP_MEDIA_ROOT", str(tmp_path / "media"))
         monkeypatch.setenv("APP_SESSION_COOKIE_SECURE", "false")
         yield Settings()
 

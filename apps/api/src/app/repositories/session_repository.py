@@ -38,6 +38,14 @@ class SessionRepositoryContract(ABC):
     @abstractmethod
     async def revoke_user_sessions(self, user_id: int, revoked_at: datetime) -> None: ...
 
+    @abstractmethod
+    async def revoke_user_sessions_except_token_hash(
+        self,
+        user_id: int,
+        token_hash: str,
+        revoked_at: datetime,
+    ) -> None: ...
+
 
 class SessionRepository(SessionRepositoryContract):
     def __init__(self, db_session: AsyncSession) -> None:
@@ -101,6 +109,23 @@ class SessionRepository(SessionRepositoryContract):
         stmt = (
             update(Session)
             .where(Session.user_id == user_id, Session.revoked_at.is_(None))
+            .values(revoked_at=revoked_at)
+        )
+        await self._db_session.execute(stmt)
+
+    async def revoke_user_sessions_except_token_hash(
+        self,
+        user_id: int,
+        token_hash: str,
+        revoked_at: datetime,
+    ) -> None:
+        stmt = (
+            update(Session)
+            .where(
+                Session.user_id == user_id,
+                Session.token_hash != token_hash,
+                Session.revoked_at.is_(None),
+            )
             .values(revoked_at=revoked_at)
         )
         await self._db_session.execute(stmt)

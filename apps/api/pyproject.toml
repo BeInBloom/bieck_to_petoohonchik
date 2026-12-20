@@ -11,6 +11,7 @@ dependencies = [
     "email-validator>=2.3.0",
     "granian>=2.7.2",
     "litestar>=2.21.1",
+    "pillow>=13.0.0",
     "psycopg[binary]>=3.3.3",
     "pydantic-settings>=2.13.1",
     "sqlalchemy>=2.0.48",

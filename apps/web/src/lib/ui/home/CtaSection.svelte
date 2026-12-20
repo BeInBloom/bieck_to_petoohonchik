@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-
+	/* eslint-disable svelte/no-navigation-without-resolve */
 	type ActionLink = {
 		label: string;
-		href: Parameters<typeof resolve>[0];
+		href: string;
 		variant?: 'primary' | 'secondary';
 	};
 
@@ -34,18 +33,12 @@
 			{/if}
 
 			<div class="cta-section__actions">
-				<a
-					class="cta-section__button cta-section__button--primary"
-					href={resolve(primaryAction.href)}
-				>
+				<a class="cta-section__button cta-section__button--primary" href={primaryAction.href}>
 					{primaryAction.label}
 				</a>
 
 				{#if secondaryAction}
-					<a
-						class="cta-section__button cta-section__button--secondary"
-						href={resolve(secondaryAction.href)}
-					>
+					<a class="cta-section__button cta-section__button--secondary" href={secondaryAction.href}>
 						{secondaryAction.label}
 					</a>
 				{/if}

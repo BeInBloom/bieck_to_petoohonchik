@@ -1,149 +1,90 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import type { SubmitFunction } from '@sveltejs/kit';
-	import Button from '$lib/ui/forms/Button.svelte';
-	import FormField from '$lib/ui/forms/FormField.svelte';
-	import TextField from '$lib/ui/forms/TextField.svelte';
+	import { resolve } from '$app/paths';
+	import AdCardGrid from '$lib/features/catalog/AdCardGrid.svelte';
+	import EmptyState from '$lib/ui/feedback/EmptyState.svelte';
+	import StatusNotice from '$lib/ui/feedback/StatusNotice.svelte';
 	import PageContainer from '$lib/ui/layout/PageContainer.svelte';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
-	let submitting = $state(false);
-
-	const submit: SubmitFunction = ({ cancel }) => {
-		if (submitting) return cancel();
-		submitting = true;
-		return async ({ update }) => {
-			try {
-				await update();
-			} finally {
-				submitting = false;
-			}
-		};
-	};
+	let { data }: PageProps = $props();
 </script>
 
-<PageContainer narrow={true}>
-	<section class="login-page">
-		<div class="login-panel">
-			<header class="login-panel__header">
-				{#if data.user}
-					<p class="login-panel__eyebrow">Аккаунт</p>
-					<h1 class="login-panel__title">Вы вошли в аккаунт</h1>
-					<p class="login-panel__description">{data.user.email}</p>
-				{:else}
-					<p class="login-panel__eyebrow">Вход</p>
-					<h1 class="login-panel__title">Войти в аккаунт</h1>
-					<p class="login-panel__description">
-						Продолжай работу с объявлениями и пользовательскими действиями.
-					</p>
-				{/if}
-			</header>
+<svelte:head>
+	<title>Последние объявления — Pets Board</title>
+	<meta name="description" content="Последние объявления о животных на Pets Board." />
+</svelte:head>
 
-			<form
-				method="post"
-				action={data.user ? '?/logout' : '?/login'}
-				class="login-form"
-				use:enhance={submit}
-			>
-				{#if !data.user}
-					<FormField id="email" label="Email">
-						<TextField
-							id="email"
-							name="email"
-							type="email"
-							placeholder="user@example.com"
-							autocomplete="email"
-							required
-						/>
-					</FormField>
-					<FormField id="password" label="Пароль">
-						<TextField
-							id="password"
-							name="password"
-							type="password"
-							placeholder="Введите пароль"
-							autocomplete="current-password"
-							required
-						/>
-					</FormField>
-				{/if}
-				{#if form?.message && !data.authUnavailable}
-					<p class="login-form__error" role="alert">{form.message}</p>
-				{/if}
-				<div class="login-form__actions">
-					<Button type="submit" disabled={submitting}>
-						{#if data.user}
-							{submitting ? 'Выходим…' : 'Выйти'}
-						{:else}
-							{submitting ? 'Входим…' : 'Войти'}
-						{/if}
-					</Button>
-				</div>
-			</form>
-		</div>
+<PageContainer>
+	<section class="latest-ads" aria-labelledby="latest-ads-title">
+		<header class="latest-ads__header">
+			<div>
+				<h1 id="latest-ads-title">Последние объявления</h1>
+				<p>Новые предложения от владельцев и тех, кто ищет питомца.</p>
+			</div>
+			<a class="latest-ads__all" href={resolve('/ads')}>Все объявления</a>
+		</header>
+
+		{#if data.loadError}
+			<StatusNotice variant="error" title="Объявления недоступны" message={data.loadError} />
+		{:else if data.ads.length === 0}
+			<EmptyState
+				title="Объявлений пока нет"
+				description="Здесь появятся самые свежие объявления, как только их опубликуют."
+				actionLabel="Открыть каталог"
+				actionHref="/ads"
+			/>
+		{:else}
+			<AdCardGrid ads={data.ads} />
+		{/if}
 	</section>
 </PageContainer>
 
 <style>
-	.login-page {
-		padding: 2rem 0 4rem;
-	}
-
-	.login-panel {
+	.latest-ads {
 		display: grid;
 		gap: 1.5rem;
-		padding: 1.5rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow-sm);
 	}
 
-	.login-panel__header {
-		display: grid;
-		gap: 0.5rem;
-	}
-
-	.login-panel__eyebrow {
-		margin: 0;
-		font-size: 0.875rem;
-		font-weight: 600;
-		color: var(--primary);
-	}
-
-	.login-panel__title {
-		margin: 0;
-		font-size: clamp(1.75rem, 4vw, 2.25rem);
-		line-height: 1.1;
-	}
-
-	.login-panel__description {
-		margin: 0;
-		color: var(--text-muted);
-		line-height: 1.5;
-	}
-
-	.login-form {
-		display: grid;
+	.latest-ads__header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
 		gap: 1rem;
 	}
 
-	.login-form__actions {
-		padding-top: 0.5rem;
+	h1 {
+		margin: 0;
+		font-size: clamp(1.65rem, 4vw, 2.25rem);
+		line-height: 1.2;
 	}
 
-	.login-form__error {
-		color: #a12621;
+	p {
+		margin: 0.45rem 0 0;
+		color: var(--text-muted);
 	}
 
-	@media (min-width: 640px) {
-		.login-page {
-			padding-top: 3rem;
-		}
+	.latest-ads__all {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 44px;
+		flex: 0 0 auto;
+		padding: 0.65rem 0.9rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius);
+		background: var(--surface);
+		color: var(--primary);
+		font-weight: 650;
+	}
 
-		.login-panel {
-			padding: 2rem;
+	.latest-ads__all:hover {
+		background: var(--surface-muted);
+	}
+
+	@media (max-width: 479px) {
+		.latest-ads__header {
+			align-items: stretch;
+			flex-direction: column;
 		}
 	}
 </style>

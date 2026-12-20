@@ -1,22 +1,26 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { HTMLButtonAttributes } from 'svelte/elements';
 
-	type ButtonVariant = 'primary' | 'secondary';
+	type ButtonVariant = 'primary' | 'secondary' | 'danger';
+
+	type Props = Omit<HTMLButtonAttributes, 'type' | 'children'> & {
+		type?: 'button' | 'submit';
+		variant?: ButtonVariant;
+		children: Snippet;
+	};
 
 	let {
 		type = 'button',
 		variant = 'primary',
 		disabled = false,
-		children
-	}: {
-		type?: 'button' | 'submit';
-		variant?: ButtonVariant;
-		disabled?: boolean;
-		children: Snippet;
-	} = $props();
+		class: className = '',
+		children,
+		...rest
+	}: Props = $props();
 </script>
 
-<button class={`button button--${variant}`} {type} {disabled}>
+<button {...rest} class={`button button--${variant} ${className}`} {type} {disabled}>
 	{@render children()}
 </button>
 
@@ -59,5 +63,18 @@
 		border-color: var(--border);
 		background: var(--surface);
 		color: var(--text);
+	}
+
+	.button--secondary:hover:enabled {
+		background: var(--surface-muted);
+	}
+
+	.button--danger {
+		background: var(--danger);
+		color: #fff;
+	}
+
+	.button--danger:hover:enabled {
+		background: var(--danger-hover);
 	}
 </style>

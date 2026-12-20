@@ -14,6 +14,9 @@ export default defineConfig({
 			}
 		}
 	},
+	preview: {
+		proxy: {}
+	},
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

@@ -14,17 +14,21 @@ from litestar.middleware.logging import LoggingMiddlewareConfig
 from litestar.types import ControllerRouterHandler, Middleware, Scope
 
 from app.config import Settings
-from app.db.engine import create_database_engine
+from app.db.engine import RequestSession, create_database_engine
+from app.http.ad_upload_limit import AdImageRequestBodyLimitMiddleware
 from app.http.controllers import (
     AdsController,
     AuthController,
     CategoriesController,
+    CommentsController,
     HealthController,
+    StaffCommentsController,
 )
 from app.http.providers import (
     get_ad_dependencies,
     get_auth_dependencies,
     get_category_dependencies,
+    get_comment_dependencies,
 )
 
 
@@ -61,18 +65,26 @@ def get_dependencies() -> dict[str, Provide]:
     return {
         **get_category_dependencies(),
         **get_ad_dependencies(),
+        **get_comment_dependencies(),
         **get_auth_dependencies(),
     }
 
 
 def get_handlers() -> list[ControllerRouterHandler]:
-    return [HealthController, CategoriesController, AdsController, AuthController]
+    return [
+        HealthController,
+        CategoriesController,
+        AdsController,
+        CommentsController,
+        StaffCommentsController,
+        AuthController,
+    ]
 
 
 def create_app(settings: Settings | None = None) -> Litestar:
     settings = settings or Settings()
 
-    session_config = AsyncSessionConfig(expire_on_commit=False)
+    session_config = AsyncSessionConfig(expire_on_commit=False, class_=RequestSession)
     alchemy_config = SQLAlchemyAsyncConfig(
         engine_instance=create_database_engine(settings.database_url),
         session_config=session_config,
@@ -96,7 +108,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             "settings": Provide(lambda: settings, sync_to_thread=False),
         },
         after_exception=[log_server_error],
-        middleware=[log_middleware],
+        middleware=[log_middleware, AdImageRequestBodyLimitMiddleware],
     )
 
     return app

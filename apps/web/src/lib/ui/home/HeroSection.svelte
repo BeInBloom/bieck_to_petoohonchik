@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-
+	/* eslint-disable svelte/no-navigation-without-resolve */
 	type ActionLink = {
 		label: string;
-		href: Parameters<typeof resolve>[0];
+		href: string;
 		variant?: 'primary' | 'secondary';
 	};
 
@@ -39,12 +38,12 @@
 		<p class="hero__description">{description}</p>
 
 		<div class="hero__actions">
-			<a class="hero__button hero__button--primary" href={resolve(primaryAction.href)}>
+			<a class="hero__button hero__button--primary" href={primaryAction.href}>
 				{primaryAction.label}
 			</a>
 
 			{#if secondaryAction}
-				<a class="hero__button hero__button--secondary" href={resolve(secondaryAction.href)}>
+				<a class="hero__button hero__button--secondary" href={secondaryAction.href}>
 					{secondaryAction.label}
 				</a>
 			{/if}

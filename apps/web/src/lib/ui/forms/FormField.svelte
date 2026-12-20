@@ -10,19 +10,21 @@
 		id: string;
 		label: string;
 		hint?: string;
-		children: Snippet;
+		children: Snippet<[string | undefined]>;
 	} = $props();
+
+	const hintId = $derived(hint ? `${id}-hint` : undefined);
 </script>
 
 <div class="form-field">
 	<label class="form-field__label" for={id}>{label}</label>
 
 	<div class="form-field__control">
-		{@render children()}
+		{@render children(hintId)}
 	</div>
 
 	{#if hint}
-		<p class="form-field__hint">{hint}</p>
+		<p id={hintId} class="form-field__hint">{hint}</p>
 	{/if}
 </div>
 

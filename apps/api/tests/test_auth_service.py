@@ -6,6 +6,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import Session, User
+from app.repositories.password_reset_token_repository import (
+    PasswordResetTokenRepository,
+    PasswordResetTokenRepositoryContract,
+)
 from app.repositories.session_repository import SessionRepository
 from app.repositories.user_repository import (
     DuplicateUserEmailError,
@@ -22,7 +26,12 @@ def _build_auth_service(session: AsyncSession) -> tuple[AuthService, SessionServ
     user_repo = UserRepository(session)
     session_repo = SessionRepository(session)
     session_service = SessionService(session_repo)
-    auth_service = AuthService(user_repo, session_service, PasswordHasher())
+    auth_service = AuthService(
+        user_repo,
+        session_service,
+        PasswordHasher(),
+        PasswordResetTokenRepository(session),
+    )
     return auth_service, session_service
 
 
@@ -38,7 +47,12 @@ async def test_register_normalizes_email_and_converts_duplicate_error() -> None:
     session_service = AsyncMock(spec=SessionServiceContract)
     password_hasher = AsyncMock(spec=PasswordHasher)
     password_hasher.hash.return_value = "hashed-password"
-    auth_service = AuthService(user_repository, session_service, password_hasher)
+    auth_service = AuthService(
+        user_repository,
+        session_service,
+        password_hasher,
+        AsyncMock(spec=PasswordResetTokenRepositoryContract),
+    )
 
     with pytest.raises(UserAlreadyExistsError) as exc_info:
         await auth_service.register(
@@ -63,7 +77,12 @@ async def test_login_missing_user_verifies_dummy_password_hash() -> None:
     session_service = AsyncMock(spec=SessionServiceContract)
     password_hasher = AsyncMock(spec=PasswordHasher)
     password_hasher.verify.return_value = False
-    auth_service = AuthService(user_repository, session_service, password_hasher)
+    auth_service = AuthService(
+        user_repository,
+        session_service,
+        password_hasher,
+        AsyncMock(spec=PasswordResetTokenRepositoryContract),
+    )
 
     with pytest.raises(InvalidCredentialsError):
         await auth_service.login(
@@ -101,7 +120,12 @@ async def test_login_locks_user_after_password_verification() -> None:
     session_service.create_for_user.return_value = "session-token"
     password_hasher = AsyncMock(spec=PasswordHasher)
     password_hasher.verify.return_value = True
-    auth_service = AuthService(user_repository, session_service, password_hasher)
+    auth_service = AuthService(
+        user_repository,
+        session_service,
+        password_hasher,
+        AsyncMock(spec=PasswordResetTokenRepositoryContract),
+    )
 
     result = await auth_service.login(
         email="  User@Example.COM  ",
@@ -111,9 +135,48 @@ async def test_login_locks_user_after_password_verification() -> None:
     assert result.user is locked_user
     assert result.session_token == "session-token"
     user_repository.get_user_by_email.assert_awaited_once_with("user@example.com")
-    password_hasher.verify.assert_awaited_once_with("hashed-password", "secret-password")
+    assert password_hasher.verify.await_count == 2
+    password_hasher.verify.assert_awaited_with("hashed-password", "secret-password")
     user_repository.get_user_by_id_for_update.assert_awaited_once_with(candidate.id)
     session_service.create_for_user.assert_awaited_once_with(locked_user.id)
+
+
+@pytest.mark.asyncio
+async def test_login_rechecks_current_password_hash_after_lock() -> None:
+    candidate = User(
+        id=7,
+        email="user@example.com",
+        display_name="User",
+        password_hash="old-hash",
+    )
+    locked_user = User(
+        id=7,
+        email="user@example.com",
+        display_name="User",
+        password_hash="new-hash",
+        is_active=True,
+    )
+    user_repository = AsyncMock(spec=UserRepositoryContract)
+    user_repository.get_user_by_email.return_value = candidate
+    user_repository.get_user_by_id_for_update.return_value = locked_user
+    session_service = AsyncMock(spec=SessionServiceContract)
+    password_hasher = AsyncMock(spec=PasswordHasher)
+    password_hasher.verify.side_effect = [True, False]
+    auth_service = AuthService(
+        user_repository,
+        session_service,
+        password_hasher,
+        AsyncMock(spec=PasswordResetTokenRepositoryContract),
+    )
+
+    with pytest.raises(InvalidCredentialsError):
+        await auth_service.login(email="user@example.com", password="old-password")
+
+    assert [call.args[0] for call in password_hasher.verify.await_args_list] == [
+        "old-hash",
+        "new-hash",
+    ]
+    session_service.create_for_user.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -137,7 +200,12 @@ async def test_login_rejects_user_deactivated_before_lock() -> None:
     session_service = AsyncMock(spec=SessionServiceContract)
     password_hasher = AsyncMock(spec=PasswordHasher)
     password_hasher.verify.return_value = True
-    auth_service = AuthService(user_repository, session_service, password_hasher)
+    auth_service = AuthService(
+        user_repository,
+        session_service,
+        password_hasher,
+        AsyncMock(spec=PasswordResetTokenRepositoryContract),
+    )
 
     with pytest.raises(InvalidCredentialsError):
         await auth_service.login(email="user@example.com", password="secret-password")

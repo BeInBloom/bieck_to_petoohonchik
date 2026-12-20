@@ -20,6 +20,12 @@ class SessionServiceContract(ABC):
     @abstractmethod
     async def revoke_by_token(self, raw_token: str) -> None: ...
 
+    @abstractmethod
+    async def revoke_all_for_user(self, user_id: int) -> None: ...
+
+    @abstractmethod
+    async def revoke_other_sessions(self, user_id: int, current_raw_token: str) -> None: ...
+
 
 class SessionService(SessionServiceContract):
     def __init__(
@@ -61,6 +67,16 @@ class SessionService(SessionServiceContract):
     async def revoke_by_token(self, raw_token: str) -> None:
         await self._session_repo.revoke_session_by_token_hash(
             self._token_hasher.hash(raw_token),
+            self._now(),
+        )
+
+    async def revoke_all_for_user(self, user_id: int) -> None:
+        await self._session_repo.revoke_user_sessions(user_id, self._now())
+
+    async def revoke_other_sessions(self, user_id: int, current_raw_token: str) -> None:
+        await self._session_repo.revoke_user_sessions_except_token_hash(
+            user_id,
+            self._token_hasher.hash(current_raw_token),
             self._now(),
         )
 

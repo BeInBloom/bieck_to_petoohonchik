@@ -16,7 +16,7 @@ class UserRepositoryContract(ABC):
     async def get_user_by_id(self, id: int) -> User | None: ...
 
     @abstractmethod
-    async def get_user_by_email(self, email: str) -> User | None: ...
+    async def get_user_by_email(self, email: str, *, for_update: bool = False) -> User | None: ...
 
     @abstractmethod
     async def get_user_by_id_for_update(self, id: int) -> User | None: ...
@@ -31,6 +31,9 @@ class UserRepositoryContract(ABC):
         role: UserRole = UserRole.USER,
     ) -> User: ...
 
+    @abstractmethod
+    async def update_password(self, user: User, password_hash: str) -> None: ...
+
 
 class UserRepository(UserRepositoryContract):
     def __init__(self, db_session: AsyncSession) -> None:
@@ -41,13 +44,20 @@ class UserRepository(UserRepositoryContract):
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_user_by_email(self, email: str) -> User | None:
+    async def get_user_by_email(self, email: str, *, for_update: bool = False) -> User | None:
         stmt = select(User).where(User.email == email)
+        if for_update:
+            stmt = stmt.with_for_update().execution_options(populate_existing=True)
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def get_user_by_id_for_update(self, id: int) -> User | None:
-        stmt = select(User).where(User.id == id).with_for_update()
+        stmt = (
+            select(User)
+            .where(User.id == id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
@@ -78,3 +88,7 @@ class UserRepository(UserRepositoryContract):
             raise
 
         return user
+
+    async def update_password(self, user: User, password_hash: str) -> None:
+        user.password_hash = password_hash
+        await self._db_session.flush()

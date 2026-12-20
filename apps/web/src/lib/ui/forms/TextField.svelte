@@ -9,7 +9,8 @@
 		placeholder = '',
 		autocomplete,
 		required = false,
-		disabled = false
+		disabled = false,
+		'aria-describedby': describedBy
 	}: {
 		id: string;
 		name: string;
@@ -19,6 +20,7 @@
 		autocomplete?: FullAutoFill;
 		required?: boolean;
 		disabled?: boolean;
+		'aria-describedby'?: string;
 	} = $props();
 </script>
 
@@ -32,6 +34,7 @@
 	{autocomplete}
 	{disabled}
 	{required}
+	aria-describedby={describedBy}
 />
 
 <style>

@@ -1,41 +1,21 @@
-import { fail, redirect } from '@sveltejs/kit';
-import { authRequest, clearSession, setSession } from '$lib/server/auth';
-import type { LoginInput } from '$lib/api/auth';
-import type { Actions } from './$types';
+import { createServerApi } from '$lib/server/api';
+import { presentAd, type PresentedAd } from '$lib/features/catalog/present-ad';
+import type { PageServerLoad } from './$types';
 
-function unavailable() {
-	return fail(503, { message: 'Авторизация временно недоступна. Попробуйте позже.' });
-}
+export const load: PageServerLoad = async ({ fetch, cookies }) => {
+	const api = createServerApi({ fetch, session: cookies.get('session') });
+	let ads: PresentedAd[] = [];
+	let loadError: string | null = null;
 
-export const actions = {
-	login: async ({ request, cookies, url }) => {
-		const form = await request.formData();
-		const email = form.get('email');
-		const password = form.get('password');
-		if (typeof email !== 'string' || !email.trim() || typeof password !== 'string' || !password) {
-			return fail(400, { message: 'Введите email и пароль.' });
-		}
-
-		const credentials: LoginInput = { email: email.trim(), password };
-		const response = await authRequest('/auth/login', undefined, {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify(credentials)
-		}).catch(() => null);
-		if (response?.status === 400 || response?.status === 401) {
-			return fail(response.status, { message: 'Неверный email или пароль.' });
-		}
-		if (!response?.ok || !setSession(cookies, url, response.headers)) return unavailable();
-		redirect(303, '/');
-	},
-
-	logout: async ({ cookies, url }) => {
-		const response = await authRequest('/auth/logout', cookies.get('session'), {
-			method: 'POST'
-		}).catch(() => null);
-		if (!response?.ok && response?.status !== 401) return unavailable();
-
-		clearSession(cookies, url);
-		redirect(303, '/');
+	try {
+		const [page, categories] = await Promise.all([
+			api.ads.list({ limit: 10, offset: 0 }),
+			api.categories.list().catch(() => [])
+		]);
+		ads = page.items.map((ad) => presentAd(ad, categories, api.ads.imageContentUrl.bind(api.ads)));
+	} catch {
+		loadError = 'Не удалось загрузить последние объявления. Попробуйте обновить страницу.';
 	}
-} satisfies Actions;
+
+	return { ads, loadError };
+};

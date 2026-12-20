@@ -3,13 +3,20 @@
 	import type { Snippet } from 'svelte';
 	import AppHeader from './AppHeader.svelte';
 
-	let { user = null, children }: { user?: CurrentUser | null; children: Snippet } = $props();
+	type Props = {
+		user?: CurrentUser | null;
+		logout?: Snippet;
+		children: Snippet;
+	};
+
+	let { user = null, logout, children }: Props = $props();
 </script>
 
 <div class="app-shell">
-	<AppHeader {user} />
+	<a class="skip-link" href="#main-content">Перейти к содержимому</a>
+	<AppHeader {user} {logout} />
 
-	<main class="app-shell__main">
+	<main id="main-content" class="app-shell__main" tabindex="-1">
 		{@render children()}
 	</main>
 </div>
