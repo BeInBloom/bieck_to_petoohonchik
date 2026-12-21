@@ -32,6 +32,7 @@
 		...rest
 	}: Props = $props();
 
+	let dragging = $state(false);
 	const selectedFiles = $derived(files ? Array.from(files) : []);
 	const validationMessage = $derived.by(() => {
 		if (selectedFiles.length > maxFiles) {
@@ -55,6 +56,28 @@
 		[describedBy, hint ? hintId : '', validationMessage ? errorId : ''].filter(Boolean).join(' ') ||
 			undefined
 	);
+
+	function updateFiles(nextFiles: File[]) {
+		const transfer = new DataTransfer();
+		for (const file of nextFiles) transfer.items.add(file);
+		files = transfer.files;
+	}
+
+	function showDropTarget(event: DragEvent) {
+		if (!event.dataTransfer?.types.includes('Files')) return;
+		event.preventDefault();
+		event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+		dragging = !disabled;
+	}
+
+	function addDroppedFiles(event: DragEvent) {
+		event.preventDefault();
+		dragging = false;
+		if (disabled || !event.dataTransfer?.files.length) return;
+
+		const dropped = Array.from(event.dataTransfer.files);
+		updateFiles(multiple ? [...selectedFiles, ...dropped] : [dropped[0]]);
+	}
 
 	function isAccepted(file: File, acceptedTypes: string[]): boolean {
 		const fileType = file.type.toLowerCase();
@@ -86,20 +109,49 @@
 </script>
 
 <div class={`file-field ${className}`}>
-	<input
-		{...rest}
-		{id}
-		{name}
-		type="file"
-		{accept}
-		{multiple}
-		{required}
-		{disabled}
-		class="field-control file-field__input"
-		aria-invalid={validationMessage ? 'true' : undefined}
-		aria-describedby={descriptions}
-		bind:files
-	/>
+	<div class="file-field__drop" class:dragging>
+		<input
+			{...rest}
+			{id}
+			{name}
+			type="file"
+			{accept}
+			{multiple}
+			{required}
+			{disabled}
+			class="field-control file-field__input"
+			aria-invalid={validationMessage ? 'true' : undefined}
+			aria-describedby={descriptions}
+			ondragover={showDropTarget}
+			ondragleave={() => (dragging = false)}
+			ondrop={addDroppedFiles}
+			bind:files
+		/>
+		<div class="file-field__prompt" aria-hidden="true">
+			<svg
+				width="28"
+				height="28"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.8"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+			>
+				<path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+			</svg>
+			{#if dragging}
+				Отпустите {multiple ? 'файлы' : 'файл'} здесь
+			{:else if multiple && selectedFiles.length}
+				<span>Перетащите ещё файлы сюда или <strong>выберите заново</strong></span>
+			{:else}
+				<span>
+					Перетащите {multiple ? 'файлы' : 'файл'} сюда или
+					<strong>выберите на устройстве</strong>
+				</span>
+			{/if}
+		</div>
+	</div>
 
 	{#if hint}
 		<FieldMessage id={hintId} message={hint} />
@@ -111,6 +163,12 @@
 				<li class="file-field__file">
 					<span>{file.name}</span>
 					<span class="file-field__size">{formatFileSize(file.size)}</span>
+					<button
+						type="button"
+						{disabled}
+						aria-label={`Убрать ${file.name}`}
+						onclick={() => updateFiles(selectedFiles.filter((_, i) => i !== index))}>×</button
+					>
 				</li>
 			{/each}
 		</ul>
@@ -127,22 +185,55 @@
 		gap: 0.5rem;
 	}
 
-	.file-field__input {
-		height: auto;
-		padding: 0.55rem;
+	.file-field__drop {
+		position: relative;
 	}
 
-	.file-field__input::file-selector-button {
-		margin-right: 0.75rem;
-		padding: 0.45rem 0.7rem;
-		border: 0;
-		border-radius: calc(var(--radius) - 3px);
-		background: var(--surface-muted);
-		color: var(--text);
-		font: inherit;
-		font-size: 0.875rem;
-		font-weight: 600;
-		cursor: pointer;
+	.file-field__prompt {
+		display: none;
+	}
+
+	@media (scripting: enabled) {
+		.file-field__input {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			opacity: 0;
+			cursor: pointer;
+		}
+
+		.file-field__prompt {
+			display: grid;
+			justify-items: center;
+			gap: 0.5rem;
+			padding: 1.25rem 1rem;
+			border: 2px dashed var(--lavender, var(--border));
+			border-radius: var(--radius);
+			color: var(--text-muted);
+			font-size: 0.95rem;
+			text-align: center;
+		}
+
+		.file-field__prompt svg,
+		.file-field__prompt strong {
+			color: var(--primary);
+		}
+
+		.file-field__input:focus-visible + .file-field__prompt {
+			outline: 3px solid var(--primary);
+			outline-offset: 2px;
+		}
+
+		.file-field__input:enabled:hover + .file-field__prompt,
+		.dragging .file-field__prompt {
+			background: var(--surface-muted);
+			border-color: var(--primary);
+		}
+
+		.file-field__input:disabled + .file-field__prompt {
+			opacity: 0.6;
+		}
 	}
 
 	.file-field__files {
@@ -156,8 +247,8 @@
 
 	.file-field__file {
 		display: flex;
-		justify-content: space-between;
-		gap: 1rem;
+		align-items: center;
+		gap: 0.5rem;
 		min-width: 0;
 	}
 
@@ -166,7 +257,22 @@
 	}
 
 	.file-field__size {
+		margin-left: auto;
 		flex-shrink: 0;
 		color: var(--text-muted);
+	}
+
+	.file-field__file button {
+		flex: none;
+		width: 2.75rem;
+		height: 2.75rem;
+		border-radius: var(--radius);
+		font-size: 1.4rem;
+		cursor: pointer;
+	}
+
+	.file-field__file button:hover:enabled {
+		background: var(--surface-muted);
+		color: var(--danger);
 	}
 </style>
