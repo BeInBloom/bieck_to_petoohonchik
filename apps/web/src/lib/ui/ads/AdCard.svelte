@@ -1,5 +1,6 @@
 <script lang="ts">
 	/* eslint-disable svelte/no-navigation-without-resolve */
+	import mark from '$lib/assets/favicon.svg';
 	import type { Snippet } from 'svelte';
 	import AdMeta from './AdMeta.svelte';
 	import Price from './Price.svelte';
@@ -15,17 +16,13 @@
 	const image = $derived(ad.images?.[0]);
 </script>
 
-<article class="ad-card">
+<article class="ad-card" id={`ad-${ad.id}`} class:compact={Boolean(actions)}>
 	<div class="ad-card__media">
 		{#if image}
 			<img src={image.src} alt={image.alt ?? ad.title} loading="lazy" decoding="async" />
 		{:else}
 			<div class="ad-card__placeholder" role="img" aria-label="Изображение отсутствует">
-				<svg viewBox="0 0 48 48" aria-hidden="true">
-					<rect x="7" y="9" width="34" height="30" rx="3"></rect>
-					<circle cx="18" cy="19" r="3"></circle>
-					<path d="m11 35 9-10 6 6 5-5 7 9"></path>
-				</svg>
+				<img src={mark} alt="" width="52" height="44" />
 			</div>
 		{/if}
 	</div>
@@ -37,13 +34,8 @@
 			</h2>
 			<Price amountMinor={ad.price_minor} />
 		</div>
-		<p class="ad-card__description">{ad.description}</p>
-		<AdMeta
-			categoryName={ad.category_name}
-			publishedAt={ad.published_at}
-			createdAt={ad.created_at}
-			status={ad.status}
-		/>
+		{#if actions}<p class="ad-card__description">{ad.description}</p>{/if}
+		<AdMeta categoryName={ad.category_name} createdAt={ad.created_at} status={ad.status} />
 		{#if actions}
 			<div class="ad-card__actions">{@render actions()}</div>
 		{/if}
@@ -52,135 +44,137 @@
 
 <style>
 	.ad-card {
-		display: grid;
-		grid-template-columns: 9rem minmax(0, 1fr);
-		overflow: hidden;
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		border-radius: 16px;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
+		background: white;
 		box-shadow: var(--shadow-sm);
 		transition:
-			border-color 140ms ease,
-			box-shadow 140ms ease;
+			box-shadow 0.16s,
+			border-color 0.16s;
+		scroll-margin-block: 1rem;
 	}
-
 	.ad-card:hover {
-		border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
 		box-shadow: var(--shadow-md);
+		border-color: var(--lavender);
 	}
-
 	.ad-card__media {
-		min-height: 100%;
+		margin: 0.4rem 0.4rem 0;
+		aspect-ratio: 4/3;
+		border-radius: 11px;
+		overflow: hidden;
 		background: var(--surface-muted);
 	}
-
-	.ad-card__media img {
-		display: block;
+	.ad-card__media > img {
 		width: 100%;
 		height: 100%;
-		min-height: 10rem;
 		object-fit: cover;
 	}
-
 	.ad-card__placeholder {
 		display: grid;
 		place-items: center;
 		height: 100%;
-		min-height: 10rem;
-		color: var(--text-muted);
 	}
-
-	.ad-card__placeholder svg {
-		width: 2.75rem;
-		height: 2.75rem;
-		fill: none;
-		stroke: currentColor;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-		stroke-width: 1.5;
+	.ad-card__placeholder img {
+		width: 24%;
+		opacity: 0.5;
 	}
-
 	.ad-card__content {
-		display: grid;
-		align-content: start;
+		display: flex;
+		flex: 1;
+		flex-direction: column;
 		gap: 0.65rem;
-		min-width: 0;
 		padding: 1rem;
 	}
-
 	.ad-card__heading {
 		display: flex;
+		flex-direction: column-reverse;
+		gap: 0.3rem;
 		align-items: flex-start;
-		justify-content: space-between;
-		gap: 0.75rem;
 	}
-
-	.ad-card__title {
-		min-width: 0;
-		margin: 0;
-		font-size: 1.075rem;
-		line-height: 1.35;
+	.ad-card__heading :global(.price) {
+		font-size: clamp(1.05rem, 1.55vw, 1.35rem);
+		font-weight: 850;
+		letter-spacing: -0.03em;
+		max-width: 100%;
+		white-space: normal;
 		overflow-wrap: anywhere;
 	}
-
+	.ad-card__title {
+		font-weight: 730;
+		font-size: 1.05rem;
+		line-height: 1.35;
+		overflow: hidden;
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
 	.ad-card__title a::after {
 		position: absolute;
 		inset: 0;
 		content: '';
 	}
-
-	.ad-card {
-		position: relative;
+	.ad-card:hover a {
+		color: var(--primary);
 	}
-
-	.ad-card__title a:focus-visible {
-		outline: none;
-	}
-
 	.ad-card:has(.ad-card__title a:focus-visible) {
-		outline: 3px solid color-mix(in srgb, var(--primary) 35%, transparent);
+		outline: 3px solid var(--primary);
 		outline-offset: 2px;
 	}
-
+	.ad-card__content :global(.ad-meta) {
+		margin-top: auto;
+		overflow-wrap: anywhere;
+	}
 	.ad-card__description {
 		display: -webkit-box;
 		overflow: hidden;
-		margin: 0;
 		color: var(--text-muted);
 		font-size: 0.925rem;
-		line-height: 1.5;
 		overflow-wrap: anywhere;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 	}
-
 	.ad-card__actions {
-		position: relative;
-		z-index: 1;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.5rem;
-		margin-top: 0.25rem;
+		position: relative;
 	}
-
-	@media (max-width: 479px) {
-		.ad-card {
-			grid-template-columns: 6.5rem minmax(0, 1fr);
-		}
-
+	.compact {
+		flex-direction: row;
+		align-items: flex-start;
+	}
+	.compact .ad-card__media {
+		width: clamp(6rem, 20%, 12rem);
+		margin: 1rem 0 1rem 1rem;
+	}
+	.compact .ad-card__heading {
+		flex-direction: row;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	@media (max-width: 600px) {
 		.ad-card__content {
-			padding: 0.8rem;
+			padding: 0.75rem;
+			gap: 0.5rem;
 		}
-
-		.ad-card__heading {
-			display: grid;
-			gap: 0.35rem;
+		.ad-card__title {
+			font-size: 0.925rem;
 		}
-
-		.ad-card__description {
-			-webkit-line-clamp: 3;
-			line-clamp: 3;
+		.compact {
+			display: block;
+		}
+		.compact .ad-card__media {
+			width: auto;
+			margin: 0.4rem;
+		}
+		.compact .ad-card__heading {
+			flex-direction: column;
+			gap: 0.25rem;
 		}
 	}
 </style>

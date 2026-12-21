@@ -9,7 +9,7 @@
 </script>
 
 <svelte:head>
-	<title>Категории — модерация — Litestar</title>
+	<title>Категории — модерация — Pets Board</title>
 </svelte:head>
 
 <section class="categories-page" aria-labelledby="categories-title">

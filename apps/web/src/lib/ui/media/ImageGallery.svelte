@@ -1,4 +1,5 @@
 <script lang="ts">
+	import mark from '$lib/assets/favicon.svg';
 	export type GalleryImage = {
 		id?: string | number;
 		src: string;
@@ -125,11 +126,7 @@
 		{/if}
 	{:else}
 		<div class="image-gallery__placeholder" role="img" aria-label={placeholderLabel}>
-			<svg viewBox="0 0 48 48" aria-hidden="true">
-				<rect x="7" y="9" width="34" height="30" rx="3"></rect>
-				<circle cx="18" cy="19" r="3"></circle>
-				<path d="m11 35 9-10 6 6 5-5 7 9"></path>
-			</svg>
+			<img src={mark} width="88" height="74" alt="" />
 			<span>{placeholderLabel}</span>
 		</div>
 	{/if}
@@ -149,7 +146,7 @@
 		width: 100%;
 		aspect-ratio: 4 / 3;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 16px;
 		background: var(--surface-muted);
 	}
 
@@ -175,14 +172,14 @@
 		padding: 0;
 		border: 1px solid rgb(255 255 255 / 0.55);
 		border-radius: 50%;
-		background: rgb(24 33 49 / 0.72);
+		background: rgb(51 41 64 / 0.72);
 		color: #fff;
 		cursor: pointer;
 		transform: translateY(-50%);
 	}
 
 	.image-gallery__control:hover {
-		background: rgb(24 33 49 / 0.9);
+		background: rgb(51 41 64 / 0.9);
 	}
 
 	.image-gallery__control--previous {
@@ -209,7 +206,7 @@
 		bottom: 0.75rem;
 		padding: 0.25rem 0.55rem;
 		border-radius: 999px;
-		background: rgb(24 33 49 / 0.72);
+		background: rgb(51 41 64 / 0.72);
 		color: #fff;
 		font-size: 0.75rem;
 		font-variant-numeric: tabular-nums;
@@ -257,23 +254,6 @@
 		padding: 1rem;
 		color: var(--text-muted);
 		text-align: center;
-	}
-
-	.image-gallery__placeholder svg {
-		width: 3.5rem;
-		height: 3.5rem;
-		fill: none;
-		stroke: currentColor;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-		stroke-width: 1.4;
-	}
-
-	@media (max-width: 479px) {
-		.image-gallery__control {
-			width: 2.5rem;
-			height: 2.5rem;
-		}
 	}
 
 	@media (prefers-reduced-motion: no-preference) {

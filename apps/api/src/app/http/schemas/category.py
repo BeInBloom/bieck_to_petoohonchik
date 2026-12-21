@@ -1,13 +1,24 @@
-from typing import Iterable
+from typing import Annotated, Iterable
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
+
+from app.domain.category import CategorySlug
+from app.services.category_service import MAX_CATEGORY_NAME_LENGTH
 
 MAX_INT64 = 2**63 - 1
+CategoryName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=MAX_CATEGORY_NAME_LENGTH,
+    ),
+]
 
 
 class CategoryWrite(BaseModel):
-    name: str = Field(min_length=1, max_length=128)
-    slug: str = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
+    name: CategoryName
+    slug: CategorySlug = Field(min_length=1, max_length=128, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
     parent_id: int | None = Field(
         default=None,
         gt=0,

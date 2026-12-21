@@ -120,6 +120,11 @@ test('поиск, descendants, пагинация и query при detail/back р
 	await expect(page.getByText('Найдено объявлений: 11')).toBeVisible();
 	await page.getByRole('link', { name: 'Страница 1', exact: true }).click();
 	await expect(page.locator('.ad-card')).toHaveCount(10);
+	const lastCard = page.locator('.ad-card').last();
+	await lastCard.getByRole('link').click();
+	await page.getByRole('link', { name: 'Назад к объявлениям' }).click();
+	await expect(lastCard).toBeInViewport({ ratio: 0.9 });
+	await expect(lastCard.getByRole('link')).toBeFocused();
 	await expect(page.getByText('Найдено объявлений: 11')).toBeVisible();
 	await page.getByRole('link', { name: 'Страница 2', exact: true }).click();
 	await expect(page.locator('.ad-card')).toHaveCount(1);
@@ -226,4 +231,36 @@ test('модератор скрывает и снова публикует об�
 	await page.getByRole('button', { name: 'Опубликовать снова' }).click();
 	await expect(page.getByRole('button', { name: 'Скрыть объявление' })).toBeVisible();
 	await expect(page.getByText('Объявление снова опубликовано.')).toBeVisible();
+});
+
+test('главная и каталог сохраняют сетку на мобильных и широких экранах', async ({
+	page,
+	request
+}, info) => {
+	const { apiUrl } = info.config.metadata;
+	await registerUser(request, apiUrl);
+	const [category] = await (await request.get(`${apiUrl}/categories`)).json();
+	await createAd(request, apiUrl, category.id, 'Котёнок ищет дом');
+	const layouts = [
+		// Ширина окна, число колонок на главной и в каталоге
+		[320, 1, 1],
+		[390, 2, 2],
+		[768, 2, 2],
+		[1024, 3, 3],
+		[1440, 4, 3],
+		[1920, 4, 3]
+	];
+	for (const path of ['/', '/ads']) {
+		await page.goto(path);
+		await page.evaluate(() => document.fonts.ready);
+		for (const [width, home, catalog] of layouts) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect(page.getByRole('searchbox')).toBeInViewport();
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+			const columns = await page
+				.locator('.ad-grid')
+				.evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+			expect(columns).toBe(path === '/' ? home : catalog);
+		}
+	}
 });

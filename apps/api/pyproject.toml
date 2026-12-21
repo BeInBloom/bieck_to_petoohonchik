@@ -41,6 +41,8 @@ include = ["main.py", "scripts", "src", "tests"]
 extraPaths = ["src"]
 venvPath = "."
 venv = ".venv"
+reportMatchNotExhaustive = "error"
+strict = ["src/app/domain", "src/app/services"]
 
 [tool.ruff]
 line-length = 100

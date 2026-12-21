@@ -7,7 +7,7 @@
 </script>
 
 <svelte:head>
-	<title>Обзор модерации — Litestar</title>
+	<title>Обзор модерации — Pets Board</title>
 </svelte:head>
 
 <section class="dashboard" aria-labelledby="staff-dashboard-title">

@@ -58,6 +58,9 @@ class AdRepositoryContract(ABC):
     async def list_images(self, ad_id: int) -> list[AdImage]: ...
 
     @abstractmethod
+    async def save_image_order(self, images: list[AdImage]) -> None: ...
+
+    @abstractmethod
     async def add_image(
         self,
         *,
@@ -196,6 +199,11 @@ class AdRepository(AdRepositoryContract):
             select(AdImage).where(AdImage.ad_id == ad_id).order_by(AdImage.position, AdImage.id)
         )
         return list(result.scalars().all())
+
+    async def save_image_order(self, images: list[AdImage]) -> None:
+        for position, image in enumerate(images):
+            image.position = position
+        await self._db_session.flush()
 
     async def add_image(
         self,

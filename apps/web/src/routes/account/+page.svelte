@@ -42,10 +42,15 @@
 	.account__header {
 		padding: 1.5rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 16px;
 		background: var(--surface);
 	}
 
+	.account__header {
+		background: var(--lavender);
+		border-radius: 20px;
+		padding: 1.5rem;
+	}
 	.account__eyebrow {
 		margin: 0 0 0.4rem;
 		color: var(--primary);
@@ -76,7 +81,7 @@
 		gap: 0.35rem;
 		padding: 1.1rem 3rem 1.1rem 1.1rem;
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 16px;
 		background: var(--surface);
 	}
 
@@ -95,6 +100,12 @@
 		top: 1.1rem;
 		right: 1.1rem;
 		color: var(--primary);
+		background: var(--lime);
+		border-radius: 50%;
+		width: 2rem;
+		height: 2rem;
+		display: grid;
+		place-items: center;
 		font-size: 1.25rem;
 	}
 </style>

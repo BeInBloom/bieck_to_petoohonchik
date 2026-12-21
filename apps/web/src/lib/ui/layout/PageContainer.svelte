@@ -11,7 +11,7 @@
 <style>
 	.page-container {
 		width: 100%;
-		max-width: 72rem;
+		max-width: var(--container);
 		margin: 0 auto;
 		padding: 0 1rem;
 	}

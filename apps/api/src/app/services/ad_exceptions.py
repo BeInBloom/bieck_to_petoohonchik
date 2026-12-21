@@ -1,15 +1,15 @@
-from app.services.exceptions import ServiceError
+from app.services.exceptions import InvalidAdDataError, PermissionDeniedError, ServiceError
 
 
 class AdNotFoundError(ServiceError):
     pass
 
 
-class AdPermissionDeniedError(ServiceError):
+class AdPermissionDeniedError(PermissionDeniedError):
     pass
 
 
-class InvalidAdContactsError(ServiceError):
+class InvalidAdContactsError(InvalidAdDataError):
     pass
 
 

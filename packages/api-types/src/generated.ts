@@ -468,7 +468,6 @@ export interface components {
             is_owner: boolean;
             owner_id: number;
             price_minor: number;
-            published_at?: string | null;
             title: string;
             /** Format: date-time */
             updated_at: string;

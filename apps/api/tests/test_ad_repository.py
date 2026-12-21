@@ -1,18 +1,14 @@
 import asyncio
-from collections.abc import Generator
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
 import pytest
 from PIL import Image
-from scripts.test_database import temporary_database
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.base import Base
-from app.db.engine import create_database_engine
-from app.domain import Ad, Category, User
+from app.domain import Actor, Ad, Category, User
 from app.repositories.ad_repository import AdRepository
 from app.repositories.category_repository import CategoryRepository
 from app.services.ad_image_storage import LocalAdImageStorage
@@ -20,35 +16,11 @@ from app.services.ad_service import AdService
 from app.services.models import AdImageUpload
 
 
-@pytest.fixture()
-def isolated_session_factory() -> Generator[async_sessionmaker[AsyncSession], None, None]:
-    with temporary_database() as database_url:
-        engine = create_database_engine(database_url)
-
-        async def create_schema() -> None:
-            async with engine.begin() as connection:
-                await connection.run_sync(
-                    lambda sync_connection: Base.metadata.create_all(
-                        sync_connection,
-                        tables=[
-                            Base.metadata.tables[table_name]
-                            for table_name in ("user", "category", "ad", "ad_image")
-                        ],
-                    )
-                )
-
-        asyncio.run(create_schema())
-        try:
-            yield async_sessionmaker(engine, expire_on_commit=False)
-        finally:
-            asyncio.run(engine.dispose())
-
-
 def test_catalog_search_combines_with_recursive_category_and_stable_pagination(
-    isolated_session_factory: async_sessionmaker[AsyncSession],
+    db_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     async def seed_and_query() -> tuple[tuple[list[Ad], int], tuple[list[Ad], int], list[Ad]]:
-        async with isolated_session_factory() as session:
+        async with db_session_factory() as session:
             owner = User(
                 email="owner@example.com",
                 display_name="Owner",
@@ -134,10 +106,10 @@ def test_catalog_search_combines_with_recursive_category_and_stable_pagination(
 
 
 def test_get_ad_controls_hidden_and_deleted_visibility(
-    isolated_session_factory: async_sessionmaker[AsyncSession],
+    db_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     async def seed_and_query() -> tuple[Ad | None, Ad | None, Ad | None]:
-        async with isolated_session_factory() as session:
+        async with db_session_factory() as session:
             owner = User(
                 email="owner@example.com",
                 display_name="Owner",
@@ -214,67 +186,67 @@ async def seed_ad_with_image(
 
 
 def test_delete_image_removes_old_file_only_after_successful_commit(
-    isolated_session_factory: async_sessionmaker[AsyncSession],
+    db_session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
 ) -> None:
     async def run_test() -> None:
         storage = LocalAdImageStorage(tmp_path)
-        owner_id, ad_id, storage_key = await seed_ad_with_image(isolated_session_factory, storage)
+        owner_id, ad_id, storage_key = await seed_ad_with_image(db_session_factory, storage)
         old_path = tmp_path / storage_key
 
-        async with isolated_session_factory() as session:
+        async with db_session_factory() as session:
             owner = await session.get(User, owner_id)
             assert owner is not None
-            service = AdService(AdRepository(session), CategoryRepository(session), storage)
-            await service.delete_image(ad_id, 1, owner)
+            actor = Actor(user_id=owner.id, role=owner.role)
+            service = AdService(
+                AdRepository(session), CategoryRepository(session), storage, session
+            )
+            await service.delete_image(ad_id, 1, actor)
 
-            assert old_path.exists()
-            await session.commit()
             assert not old_path.exists()
 
     asyncio.run(run_test())
 
 
 def test_replace_images_rolls_back_new_files_and_preserves_old_file_on_commit_failure(
-    isolated_session_factory: async_sessionmaker[AsyncSession],
+    db_session_factory: async_sessionmaker[AsyncSession],
     tmp_path: Path,
 ) -> None:
     async def run_test() -> None:
         storage = LocalAdImageStorage(tmp_path)
-        owner_id, ad_id, old_storage_key = await seed_ad_with_image(
-            isolated_session_factory, storage
-        )
+        owner_id, ad_id, old_storage_key = await seed_ad_with_image(db_session_factory, storage)
         old_path = tmp_path / old_storage_key
 
-        async with isolated_session_factory() as session:
+        async with db_session_factory() as session:
             owner = await session.get(User, owner_id)
             assert owner is not None
+            actor = Actor(user_id=owner.id, role=owner.role)
             repository = AdRepository(session)
-            service = AdService(repository, CategoryRepository(session), storage)
-            await service.replace_images(
-                ad_id,
-                owner,
-                [
-                    AdImageUpload(
-                        filename="new.png",
-                        content_type="image/png",
-                        content=make_png_content(),
-                    )
-                ],
-            )
-            new_files = [
-                path for path in (tmp_path / "ads" / str(ad_id)).iterdir() if path != old_path
-            ]
-            assert len(new_files) == 1
+            service = AdService(repository, CategoryRepository(session), storage, session)
+            new_files: list[Path] = []
 
             def fail_commit(_: object) -> None:
+                new_files.extend(
+                    path for path in (tmp_path / "ads" / str(ad_id)).iterdir() if path != old_path
+                )
                 raise RuntimeError("injected commit failure")
 
             event.listen(session.sync_session, "before_commit", fail_commit, once=True)
             with pytest.raises(RuntimeError, match="injected commit failure"):
-                await session.commit()
+                await service.replace_images(
+                    ad_id,
+                    actor,
+                    [
+                        AdImageUpload(
+                            filename="new.png",
+                            content_type="image/png",
+                            content=make_png_content(),
+                        )
+                    ],
+                )
             await session.rollback()
 
+            assert len(new_files) == 1
             assert old_path.exists()
             assert not new_files[0].exists()
             remaining_images = await repository.list_images(ad_id)
@@ -284,28 +256,96 @@ def test_replace_images_rolls_back_new_files_and_preserves_old_file_on_commit_fa
 
 
 @pytest.mark.asyncio
+async def test_save_image_order_is_committed_and_rolled_back(
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with db_session_factory() as session:
+        owner = User(email="owner@example.com", display_name="Owner", password_hash="hash")
+        category = Category(name="Dogs", slug="dogs")
+        session.add_all([owner, category])
+        await session.flush()
+        ad = Ad(
+            title="Puppy",
+            description="Healthy puppy",
+            contacts="@owner",
+            price_minor=100,
+            category_id=category.id,
+            owner_id=owner.id,
+        )
+        session.add(ad)
+        await session.flush()
+        repository = AdRepository(session)
+        image_ids = []
+        for position in range(3):
+            image = await repository.add_image(
+                ad_id=ad.id,
+                storage_key=f"ads/{ad.id}/{position}.png",
+                original_filename=f"{position}.png",
+                content_type="image/png",
+                size_bytes=20,
+                position=position,
+            )
+            image_ids.append(image.id)
+        ad_id = ad.id
+        await session.commit()
+
+    committed_order = list(reversed(image_ids))
+    async with db_session_factory() as session:
+        repository = AdRepository(session)
+        images_by_id = {image.id: image for image in await repository.list_images(ad_id)}
+        await repository.save_image_order([images_by_id[image_id] for image_id in committed_order])
+        await session.commit()
+
+    async with db_session_factory() as session:
+        images = await AdRepository(session).list_images(ad_id)
+        assert [(image.id, image.position) for image in images] == list(
+            zip(committed_order, range(3), strict=True)
+        )
+
+    rolled_back_order = [image_ids[1], image_ids[0], image_ids[2]]
+    async with db_session_factory() as session:
+        repository = AdRepository(session)
+        images_by_id = {image.id: image for image in await repository.list_images(ad_id)}
+        await repository.save_image_order(
+            [images_by_id[image_id] for image_id in rolled_back_order]
+        )
+        await session.rollback()
+
+    async with db_session_factory() as session:
+        images = await AdRepository(session).list_images(ad_id)
+        assert [(image.id, image.position) for image in images] == list(
+            zip(committed_order, range(3), strict=True)
+        )
+
+
+@pytest.mark.asyncio
 async def test_concurrent_edits_from_one_gallery_cannot_both_replace_it(
-    isolated_session_factory, tmp_path
+    db_session_factory, tmp_path
 ):
     from app.services.ad_exceptions import AdGalleryConflictError
     from app.services.models import AdChanges, AdGalleryChanges
 
     storage = LocalAdImageStorage(tmp_path)
-    owner_id, ad_id, _ = await seed_ad_with_image(isolated_session_factory, storage)
+    owner_id, ad_id, _ = await seed_ad_with_image(db_session_factory, storage)
     barrier = asyncio.Barrier(2)
 
     async def edit(title):
-        async with isolated_session_factory.begin() as session:
+        async with db_session_factory() as session:
             owner = await session.get(User, owner_id)
             assert owner is not None
-            service = AdService(AdRepository(session), CategoryRepository(session), storage)
+            actor = Actor(user_id=owner.id, role=owner.role)
+            service = AdService(
+                AdRepository(session), CategoryRepository(session), storage, session
+            )
             await barrier.wait()
             try:
                 await service.edit_ad(
                     ad_id,
-                    owner,
+                    actor,
                     AdChanges(title=title),
-                    AdGalleryChanges(original_image_ids=[1], image_order=[], deleted_image_ids=[1]),
+                    AdGalleryChanges(
+                        original_image_ids=(1,), image_order=(), deleted_image_ids=(1,)
+                    ),
                     [AdImageUpload(f"{title}.png", "image/png", make_png_content())],
                 )
             except AdGalleryConflictError:
@@ -315,7 +355,7 @@ async def test_concurrent_edits_from_one_gallery_cannot_both_replace_it(
     async with asyncio.timeout(10):
         results = await asyncio.gather(edit("first"), edit("second"))
     assert results.count(None) == 1
-    async with isolated_session_factory() as session:
+    async with db_session_factory() as session:
         ad = await session.get(Ad, ad_id)
         assert ad is not None and ad.title in results
         assert [i.original_filename for i in ad.images] == [f"{ad.title}.png"]

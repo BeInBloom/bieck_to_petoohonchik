@@ -2,7 +2,15 @@ class ServiceError(Exception):
     pass
 
 
-class InvalidAdPriceError(ServiceError):
+class PermissionDeniedError(ServiceError):
+    pass
+
+
+class InvalidAdDataError(ServiceError, ValueError):
+    pass
+
+
+class InvalidAdPriceError(InvalidAdDataError):
     pass
 
 

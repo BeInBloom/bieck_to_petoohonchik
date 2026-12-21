@@ -1,7 +1,19 @@
+import re
+from typing import NewType
+
 from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+CategorySlug = NewType("CategorySlug", str)
+_CATEGORY_SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def parse_category_slug(value: str) -> CategorySlug:
+    if len(value) > 128 or _CATEGORY_SLUG_PATTERN.fullmatch(value) is None:
+        raise ValueError("category slug must contain lowercase letters, digits and single hyphens")
+    return CategorySlug(value)
 
 
 class Category(Base):
@@ -28,5 +40,5 @@ class Category(Base):
     )
     children: Mapped[list["Category"]] = relationship(
         back_populates="parent",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
     )

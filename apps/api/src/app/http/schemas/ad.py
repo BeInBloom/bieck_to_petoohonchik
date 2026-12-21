@@ -4,7 +4,13 @@ from typing import Annotated, Iterable, Self
 from litestar.datastructures import UploadFile
 from pydantic import BaseModel, ConfigDict, Field, Json, model_validator
 
-from app.services.models import AdChanges, AdImageSnapshot, AdView
+from app.services.models import (
+    AdChanges,
+    AdGalleryChanges,
+    AdImageSnapshot,
+    AdView,
+    CreateAdCommand,
+)
 
 # Supply the exact schema maximum too. Litestar converts validation bounds to float.
 MAX_INT64 = 2**63 - 1
@@ -44,7 +50,6 @@ class AdRead(BaseModel):
     owner_id: int
     created_at: datetime
     updated_at: datetime
-    published_at: datetime | None
     hidden_at: datetime | None
     deleted_at: datetime | None
     images: list[AdImageRead]
@@ -66,7 +71,6 @@ class AdRead(BaseModel):
             owner_id=ad.owner_id,
             created_at=ad.created_at,
             updated_at=ad.updated_at,
-            published_at=ad.published_at,
             hidden_at=ad.hidden_at,
             deleted_at=ad.deleted_at,
             images=[AdImageRead.from_snapshot(image) for image in ad.images],
@@ -89,14 +93,26 @@ class AdsPageRead(BaseModel):
 
 
 class AdCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     title: str = Field(min_length=1, max_length=256)
     description: str = Field(min_length=1)
     contacts: str = Field(min_length=1)
     price_minor: int = Field(ge=0, le=MAX_INT64, json_schema_extra={"maximum": MAX_INT64})
     category_id: Int64Id
 
+    def to_command(self) -> CreateAdCommand:
+        return CreateAdCommand(
+            title=self.title,
+            description=self.description,
+            contacts=self.contacts,
+            price_minor=self.price_minor,
+            category_id=self.category_id,
+        )
+
 
 class AdUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     title: str | None = Field(default=None, min_length=1, max_length=256)
     description: str | None = Field(default=None, min_length=1)
     contacts: str | None = Field(default=None, min_length=1)
@@ -133,6 +149,22 @@ class AdEditPayload(AdCreate):
     original_image_ids: list[Int64Id] = Field(max_length=10)
     image_order: list[Int64Id] = Field(max_length=10)
     deleted_image_ids: list[Int64Id] = Field(max_length=10)
+
+    def to_changes(self) -> AdChanges:
+        return AdChanges(
+            title=self.title,
+            description=self.description,
+            contacts=self.contacts,
+            price_minor=self.price_minor,
+            category_id=self.category_id,
+        )
+
+    def to_gallery(self) -> AdGalleryChanges:
+        return AdGalleryChanges(
+            original_image_ids=tuple(self.original_image_ids),
+            image_order=tuple(self.image_order),
+            deleted_image_ids=tuple(self.deleted_image_ids),
+        )
 
 
 class AdEditForm(BaseModel):

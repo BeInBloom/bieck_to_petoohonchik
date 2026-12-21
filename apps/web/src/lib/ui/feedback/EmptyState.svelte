@@ -1,5 +1,6 @@
 <script lang="ts">
 	/* eslint-disable svelte/no-navigation-without-resolve */
+	import mark from '$lib/assets/favicon.svg';
 	import type { Snippet } from 'svelte';
 
 	type Props = {
@@ -16,10 +17,7 @@
 </script>
 
 <section class="empty-state" aria-labelledby={titleId}>
-	<svg class="empty-state__icon" viewBox="0 0 48 48" aria-hidden="true">
-		<rect x="8" y="10" width="32" height="28" rx="4"></rect>
-		<path d="M15 20h18M15 26h12"></path>
-	</svg>
+	<img class="empty-state__icon" src={mark} alt="" width="52" height="44" />
 	<h2 id={titleId} class="empty-state__title">{title}</h2>
 	{#if description}
 		<p class="empty-state__description">{description}</p>
@@ -43,14 +41,8 @@
 	}
 
 	.empty-state__icon {
-		width: 3rem;
-		height: 3rem;
+		width: 4.5rem;
 		margin-bottom: 1rem;
-		fill: var(--surface-muted);
-		stroke: var(--text-muted);
-		stroke-linecap: round;
-		stroke-linejoin: round;
-		stroke-width: 1.5;
 	}
 
 	.empty-state__title {

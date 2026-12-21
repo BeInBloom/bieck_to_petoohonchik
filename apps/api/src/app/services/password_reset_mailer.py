@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from email.message import EmailMessage
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from app.domain import RawPasswordResetToken
+
 
 @dataclass(frozen=True)
 class SMTPConfig:
@@ -26,17 +28,19 @@ class SMTPConfig:
 
 class PasswordResetMailerContract(ABC):
     @abstractmethod
-    async def send_password_reset(self, *, email: str, raw_token: str) -> None: ...
+    async def send_password_reset(
+        self, *, email: str, raw_token: RawPasswordResetToken
+    ) -> None: ...
 
 
 class SMTPPasswordResetMailer(PasswordResetMailerContract):
     def __init__(self, config: SMTPConfig) -> None:
         self._config = config
 
-    async def send_password_reset(self, *, email: str, raw_token: str) -> None:
+    async def send_password_reset(self, *, email: str, raw_token: RawPasswordResetToken) -> None:
         await asyncio.to_thread(self._send_message, email, raw_token)
 
-    def _send_message(self, email: str, raw_token: str) -> None:
+    def _send_message(self, email: str, raw_token: RawPasswordResetToken) -> None:
         message = EmailMessage()
         message["From"] = self._config.from_address
         message["To"] = email
@@ -71,7 +75,7 @@ class SMTPPasswordResetMailer(PasswordResetMailerContract):
                 smtp.login(self._config.username, self._config.password or "")
             smtp.send_message(message)
 
-    def _build_reset_url(self, raw_token: str) -> str:
+    def _build_reset_url(self, raw_token: RawPasswordResetToken) -> str:
         parts = urlsplit(self._config.reset_url)
         query = [*parse_qsl(parts.query, keep_blank_values=True), ("token", raw_token)]
         return urlunsplit(parts._replace(query=urlencode(query)))

@@ -77,93 +77,81 @@
 		{/if}
 
 		<article class="ad-details">
-			<header class="ad-details__header">
-				<div class="ad-details__heading">
-					<div class="ad-details__category-row">
-						<a
-							class="ad-details__category"
-							href={resolve(`/ads?category=${data.ad.category_id}` as '/ads')}
-						>
-							{data.ad.category_name ?? `Категория №${data.ad.category_id}`}
-						</a>
-						{#if data.ad.status !== 'active'}
-							<span class="ad-details__status">
-								{data.ad.status === 'hidden' ? 'Скрыто' : 'Удалено'}
-							</span>
-						{/if}
-					</div>
-					<h1>{data.ad.title}</h1>
-					<p class="ad-details__owner">
-						{data.ad.is_owner ? 'Ваше объявление' : `Автор: пользователь №${data.ad.owner_id}`}
-					</p>
-				</div>
-				<Price amountMinor={data.ad.price_minor} />
-			</header>
-
-			{#if data.ad.can_edit || data.ad.can_delete || data.ad.can_moderate}
-				<div class="ad-details__controls" aria-label="Управление объявлением">
-					{#if data.ad.can_edit}
-						<a
-							class="ad-details__edit"
-							href={resolve('/ads/[id]/edit', { id: String(data.ad.id) })}
-						>
-							Редактировать
-						</a>
-					{/if}
-					{#if data.ad.can_moderate}
-						<form
-							method="post"
-							action={data.ad.status === 'hidden' ? '?/unhide' : '?/hide'}
-							use:enhance={submitAction('visibility')}
-						>
-							<Button type="submit" variant="secondary" disabled={pendingAction !== null}>
-								{pendingAction === 'visibility'
-									? 'Сохраняем…'
-									: data.ad.status === 'hidden'
-										? 'Опубликовать снова'
-										: 'Скрыть объявление'}
-							</Button>
-						</form>
-					{/if}
-					{#if data.ad.can_delete}
-						<form
-							method="post"
-							action={`?${data.backQuery ? `${data.backQuery}&` : ''}/delete`}
-							use:enhance={submitAction('delete')}
-						>
-							<Button
-								type="submit"
-								variant="danger"
-								disabled={pendingAction !== null}
-								onclick={requestDelete}
-							>
-								{pendingAction === 'delete' ? 'Удаляем…' : 'Удалить объявление'}
-							</Button>
-						</form>
-					{/if}
-				</div>
-			{/if}
-
 			<div class="ad-details__layout">
-				<div class="ad-details__main">
-					<ImageGallery images={data.ad.images} label={`Изображения: ${data.ad.title}`} />
+				<ImageGallery images={data.ad.images} label={`Изображения: ${data.ad.title}`} />
+				<div class="ad-details__aside">
+					<header class="ad-details__header">
+						<div class="ad-details__heading">
+							<div class="ad-details__category-row">
+								<a
+									class="ad-details__category"
+									href={resolve(`/ads?category=${data.ad.category_id}` as '/ads')}
+								>
+									{data.ad.category_name ?? `Категория №${data.ad.category_id}`}
+								</a>
+								{#if data.ad.status !== 'active'}
+									<span class="ad-details__status">
+										{data.ad.status === 'hidden' ? 'Скрыто' : 'Удалено'}
+									</span>
+								{/if}
+							</div>
+							<h1>{data.ad.title}</h1>
+							<p class="ad-details__owner">
+								{data.ad.is_owner ? 'Ваше объявление' : `Автор: пользователь №${data.ad.owner_id}`}
+							</p>
+						</div>
+						<Price amountMinor={data.ad.price_minor} />
+					</header>
 
-					<section class="ad-details__section" aria-labelledby="description-title">
-						<h2 id="description-title">Описание</h2>
-						<p class="ad-details__description">{data.ad.description}</p>
-					</section>
-				</div>
+					{#if data.ad.can_edit || data.ad.can_delete || data.ad.can_moderate}
+						<div class="ad-details__controls" aria-label="Управление объявлением">
+							{#if data.ad.can_edit}
+								<a
+									class="ad-details__edit"
+									href={resolve('/ads/[id]/edit', { id: String(data.ad.id) })}
+								>
+									Редактировать
+								</a>
+							{/if}
+							{#if data.ad.can_moderate}
+								<form
+									method="post"
+									action={data.ad.status === 'hidden' ? '?/unhide' : '?/hide'}
+									use:enhance={submitAction('visibility')}
+								>
+									<Button type="submit" variant="secondary" disabled={pendingAction !== null}>
+										{pendingAction === 'visibility'
+											? 'Сохраняем…'
+											: data.ad.status === 'hidden'
+												? 'Опубликовать снова'
+												: 'Скрыть объявление'}
+									</Button>
+								</form>
+							{/if}
+							{#if data.ad.can_delete}
+								<form
+									method="post"
+									action={`?${data.backQuery ? `${data.backQuery}&` : ''}/delete`}
+									use:enhance={submitAction('delete')}
+								>
+									<Button
+										type="submit"
+										variant="danger"
+										disabled={pendingAction !== null}
+										onclick={requestDelete}
+									>
+										{pendingAction === 'delete' ? 'Удаляем…' : 'Удалить объявление'}
+									</Button>
+								</form>
+							{/if}
+						</div>
+					{/if}
 
-				<aside class="ad-details__aside">
 					<section class="ad-details__contacts" aria-labelledby="contacts-title">
 						<h2 id="contacts-title">Контакты</h2>
 						<p>{data.ad.contacts}</p>
 					</section>
 					<dl class="ad-details__facts">
-						<div>
-							<dt>Опубликовано</dt>
-							<dd>{formatDate(data.ad.published_at)}</dd>
-						</div>
 						<div>
 							<dt>Создано</dt>
 							<dd>{formatDate(data.ad.created_at)}</dd>
@@ -173,7 +161,11 @@
 							<dd>{formatDate(data.ad.updated_at)}</dd>
 						</div>
 					</dl>
-				</aside>
+				</div>
+				<section class="ad-details__section" aria-labelledby="description-title">
+					<h2 id="description-title">Описание</h2>
+					<p class="ad-details__description">{data.ad.description}</p>
+				</section>
 			</div>
 		</article>
 
@@ -244,7 +236,10 @@
 	}
 
 	.ad-details__header {
-		display: flex;
+		padding: 1.5rem;
+		background: var(--lavender);
+		border-radius: 20px;
+		display: grid;
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 1rem;
@@ -279,7 +274,7 @@
 
 	h1 {
 		margin: 0;
-		font-size: clamp(1.75rem, 5vw, 2.6rem);
+		font-size: clamp(1.4rem, 2.25vw, 2.1rem);
 		line-height: 1.15;
 		overflow-wrap: anywhere;
 	}
@@ -315,13 +310,22 @@
 
 	.ad-details__layout {
 		display: grid;
-		grid-template-columns: minmax(0, 2fr) minmax(14rem, 1fr);
+		grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 		align-items: start;
 		gap: 1.5rem;
 	}
 
-	.ad-details__main,
+	.ad-details__header :global(.price) {
+		font-size: 1.6rem;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.ad-details__contacts {
+		box-shadow: inset 5px 0 var(--lime);
+	}
+
 	.ad-details__aside {
+		grid-row: span 2;
 		display: grid;
 		gap: 1.5rem;
 		min-width: 0;
@@ -438,21 +442,20 @@
 
 	@media (max-width: 799px) {
 		.ad-details__layout {
-			grid-template-columns: 1fr;
-		}
-
-		.ad-details__aside {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 
 	@media (max-width: 539px) {
 		.ad-details__header {
-			flex-direction: column;
+			padding: 1rem;
 		}
-
-		.ad-details__aside {
-			grid-template-columns: 1fr;
+		.comments-section > header {
+			flex-wrap: wrap;
+		}
+		.ad-details__aside,
+		.ad-details__layout {
+			gap: 1rem;
 		}
 
 		.ad-details__controls {

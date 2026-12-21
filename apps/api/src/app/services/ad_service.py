@@ -1,10 +1,11 @@
 import asyncio
 import logging
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
 from uuid import uuid4
 
-from app.domain import Ad, User, UserRole
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain import Actor, Ad, UserRole
 from app.domain.ad import AdImage
 from app.repositories.ad_repository import AdRepositoryContract
 from app.repositories.category_repository import CategoryRepositoryContract
@@ -12,12 +13,12 @@ from app.services.ad_exceptions import (
     AdGalleryConflictError,
     AdNotFoundError,
     AdPermissionDeniedError,
-    InvalidAdContactsError,
     InvalidAdImageError,
 )
 from app.services.ad_image_storage import AdImageStorage
 from app.services.ad_image_validation import MAX_AD_IMAGES, validate_image
-from app.services.exceptions import CategoryNotFoundError, InvalidAdPriceError
+from app.services.authorization import require_staff
+from app.services.exceptions import CategoryNotFoundError
 from app.services.models import (
     AdChanges,
     AdGalleryChanges,
@@ -27,6 +28,7 @@ from app.services.models import (
     AdSnapshot,
     AdsPage,
     AdView,
+    CreateAdCommand,
 )
 
 _IMAGE_EXTENSIONS = {
@@ -38,7 +40,7 @@ _IMAGE_EXTENSIONS = {
 
 class AdServiceContract(ABC):
     @abstractmethod
-    async def get_ad(self, id: int, viewer: User | None = None) -> AdView | None: ...
+    async def get_ad(self, id: int, viewer: Actor | None = None) -> AdView | None: ...
 
     @abstractmethod
     async def list_ads(
@@ -46,62 +48,53 @@ class AdServiceContract(ABC):
         limit: int,
         offset: int,
         *,
-        viewer: User | None = None,
+        viewer: Actor | None = None,
         search: str | None = None,
         category_id: int | None = None,
     ) -> AdsPage: ...
 
     @abstractmethod
-    async def list_own_ads(self, limit: int, offset: int, owner: User) -> AdsPage: ...
+    async def list_own_ads(self, limit: int, offset: int, owner: Actor) -> AdsPage: ...
 
     @abstractmethod
-    async def create_ad(
-        self,
-        *,
-        title: str,
-        description: str,
-        contacts: str,
-        price_minor: int,
-        category_id: int,
-        owner_id: int,
-    ) -> int: ...
+    async def create_ad(self, command: CreateAdCommand, *, actor: Actor) -> int: ...
 
     @abstractmethod
-    async def update_ad(self, id: int, actor: User, changes: AdChanges) -> AdView: ...
+    async def update_ad(self, id: int, actor: Actor, changes: AdChanges) -> AdView: ...
 
     @abstractmethod
     async def edit_ad(
         self,
         id: int,
-        actor: User,
+        actor: Actor,
         changes: AdChanges,
         gallery: AdGalleryChanges,
         uploads: list[AdImageUpload],
     ) -> AdView: ...
 
     @abstractmethod
-    async def delete_ad(self, id: int, actor: User) -> None: ...
+    async def delete_ad(self, id: int, actor: Actor) -> None: ...
 
     @abstractmethod
-    async def set_ad_hidden(self, id: int, actor: User, hidden: bool) -> AdView: ...
+    async def set_ad_hidden(self, id: int, actor: Actor, hidden: bool) -> AdView: ...
 
     @abstractmethod
-    async def add_images(self, id: int, actor: User, uploads: list[AdImageUpload]) -> AdView: ...
+    async def add_images(self, id: int, actor: Actor, uploads: list[AdImageUpload]) -> AdView: ...
 
     @abstractmethod
     async def replace_images(
-        self, id: int, actor: User, uploads: list[AdImageUpload]
+        self, id: int, actor: Actor, uploads: list[AdImageUpload]
     ) -> AdView: ...
 
     @abstractmethod
-    async def reorder_images(self, id: int, actor: User, image_ids: list[int]) -> AdView: ...
+    async def reorder_images(self, id: int, actor: Actor, image_ids: list[int]) -> AdView: ...
 
     @abstractmethod
-    async def delete_image(self, id: int, image_id: int, actor: User) -> None: ...
+    async def delete_image(self, id: int, image_id: int, actor: Actor) -> None: ...
 
     @abstractmethod
     async def get_image_content(
-        self, id: int, image_id: int, viewer: User | None = None
+        self, id: int, image_id: int, viewer: Actor | None = None
     ) -> AdImageContent | None: ...
 
 
@@ -111,12 +104,14 @@ class AdService(AdServiceContract):
         ad_repo: AdRepositoryContract,
         category_repo: CategoryRepositoryContract,
         image_storage: AdImageStorage,
+        db_session: AsyncSession,
     ) -> None:
         self._ad_repo = ad_repo
         self._category_repo = category_repo
         self._image_storage = image_storage
+        self._db_session = db_session
 
-    async def get_ad(self, id: int, viewer: User | None = None) -> AdView | None:
+    async def get_ad(self, id: int, viewer: Actor | None = None) -> AdView | None:
         ad = await self._ad_repo.get_ad(
             id,
             include_hidden=True,
@@ -131,12 +126,15 @@ class AdService(AdServiceContract):
         limit: int,
         offset: int,
         *,
-        viewer: User | None = None,
+        viewer: Actor | None = None,
         search: str | None = None,
         category_id: int | None = None,
     ) -> AdsPage:
-        if category_id is not None:
-            await self._require_category(category_id)
+        if (
+            category_id is not None
+            and await self._category_repo.get_category_by_id(category_id) is None
+        ):
+            raise CategoryNotFoundError
 
         normalized_search = search.strip() if search else None
         items, total = await self._ad_repo.list_ads(
@@ -152,11 +150,11 @@ class AdService(AdServiceContract):
             offset=offset,
         )
 
-    async def list_own_ads(self, limit: int, offset: int, owner: User) -> AdsPage:
+    async def list_own_ads(self, limit: int, offset: int, owner: Actor) -> AdsPage:
         items, total = await self._ad_repo.list_ads(
             limit,
             offset,
-            owner_id=owner.id,
+            owner_id=owner.user_id,
             include_hidden=True,
         )
         return AdsPage(
@@ -166,45 +164,37 @@ class AdService(AdServiceContract):
             offset=offset,
         )
 
-    async def create_ad(
-        self,
-        *,
-        title: str,
-        description: str,
-        contacts: str,
-        price_minor: int,
-        category_id: int,
-        owner_id: int,
-    ) -> int:
-        self._validate_price(price_minor)
-        self._validate_contacts(contacts)
-        await self._require_category(category_id)
-        return await self._ad_repo.create_ad(
-            title=title,
-            description=description,
-            contacts=contacts,
-            price_minor=price_minor,
-            category_id=category_id,
-            owner_id=owner_id,
+    async def create_ad(self, command: CreateAdCommand, *, actor: Actor) -> int:
+        await self._lock_category_for_ad(command.category_id)
+        ad_id = await self._ad_repo.create_ad(
+            title=command.title,
+            description=command.description,
+            contacts=command.contacts,
+            price_minor=command.price_minor,
+            category_id=command.category_id,
+            owner_id=actor.user_id,
         )
+        await self._db_session.commit()
+        return ad_id
 
-    async def update_ad(self, id: int, actor: User, changes: AdChanges) -> AdView:
+    async def update_ad(self, id: int, actor: Actor, changes: AdChanges) -> AdView:
         ad = await self._get_manageable_ad(id, actor)
         await self._validate_changes(changes)
         self._apply_changes(ad, changes)
         await self._ad_repo.save_ad(ad)
+        await self._db_session.commit()
         return self._view(ad, actor)
 
     async def edit_ad(
         self,
         id: int,
-        actor: User,
+        actor: Actor,
         changes: AdChanges,
         gallery: AdGalleryChanges,
         uploads: list[AdImageUpload],
     ) -> AdView:
         ad = await self._get_manageable_ad(id, actor)
-        current_ids = [image.id for image in ad.images]
+        current_ids = tuple(image.id for image in ad.images)
         if current_ids != gallery.original_image_ids:
             raise AdGalleryConflictError
         if sorted(gallery.image_order + gallery.deleted_image_ids) != sorted(current_ids):
@@ -214,22 +204,23 @@ class AdService(AdServiceContract):
         by_id = {image.id: image for image in ad.images}
         retained = [by_id[i] for i in gallery.image_order]
         removed = [by_id[i] for i in gallery.deleted_image_ids]
-        added = await self._store_images(id, uploads, start_position=len(retained))
-        self._apply_changes(ad, changes)
-        for position, image in enumerate(retained):
-            image.position = position
-        ad.images = retained + added
-        self._delete_files_after_commit([image.storage_key for image in removed])
-        await self._ad_repo.save_ad(ad)
+        try:
+            added = await self._store_images(id, uploads, start_position=len(retained))
+            self._apply_changes(ad, changes)
+            for position, image in enumerate(retained):
+                image.position = position
+            ad.images = retained + added
+            self._delete_files_after_commit([image.storage_key for image in removed])
+            await self._ad_repo.save_ad(ad)
+            await self._db_session.commit()
+        except Exception:
+            await self._db_session.rollback()
+            raise
         return self._view(ad, actor)
 
     async def _validate_changes(self, changes: AdChanges) -> None:
-        if changes.price_minor is not None:
-            self._validate_price(changes.price_minor)
-        if changes.contacts is not None:
-            self._validate_contacts(changes.contacts)
         if changes.category_id is not None:
-            await self._require_category(changes.category_id)
+            await self._lock_category_for_ad(changes.category_id)
 
     @staticmethod
     def _apply_changes(ad: Ad, changes: AdChanges) -> None:
@@ -238,51 +229,65 @@ class AdService(AdServiceContract):
             if value is not None:
                 setattr(ad, field, value)
 
-    async def delete_ad(self, id: int, actor: User) -> None:
+    async def delete_ad(self, id: int, actor: Actor) -> None:
         ad = await self._get_manageable_ad(id, actor)
-        ad.deleted_at = datetime.now(timezone.utc)
+        ad.delete()
         await self._ad_repo.save_ad(ad)
+        await self._db_session.commit()
 
-    async def set_ad_hidden(self, id: int, actor: User, hidden: bool) -> AdView:
-        if not self._is_staff(actor):
-            raise AdPermissionDeniedError
+    async def set_ad_hidden(self, id: int, actor: Actor, hidden: bool) -> AdView:
+        require_staff(actor, message="permission denied")
         ad = await self._ad_repo.get_ad(id, include_hidden=True, for_update=True)
-        if ad is None:
+        if ad is None or not ad.can_moderate(actor):
             raise AdNotFoundError
-        ad.hidden_at = datetime.now(timezone.utc) if hidden else None
+        if hidden:
+            ad.hide()
+        else:
+            ad.unhide()
         await self._ad_repo.save_ad(ad)
+        await self._db_session.commit()
         return self._view(ad, actor)
 
-    async def add_images(self, id: int, actor: User, uploads: list[AdImageUpload]) -> AdView:
+    async def add_images(self, id: int, actor: Actor, uploads: list[AdImageUpload]) -> AdView:
         ad = await self._get_manageable_ad(id, actor)
         existing_images = await self._ad_repo.list_images(id)
-        await self._store_images(id, uploads, start_position=len(existing_images))
-        ad.images = await self._ad_repo.list_images(id)
+        try:
+            await self._store_images(id, uploads, start_position=len(existing_images))
+            ad.images = await self._ad_repo.list_images(id)
+            await self._db_session.commit()
+        except Exception:
+            await self._db_session.rollback()
+            raise
         return self._view(ad, actor)
 
-    async def replace_images(self, id: int, actor: User, uploads: list[AdImageUpload]) -> AdView:
+    async def replace_images(self, id: int, actor: Actor, uploads: list[AdImageUpload]) -> AdView:
         ad = await self._get_manageable_ad(id, actor)
         old_images = await self._ad_repo.list_images(id)
-        await self._store_images(id, uploads, start_position=0)
-        await self._ad_repo.delete_images(old_images)
-        self._delete_files_after_commit([image.storage_key for image in old_images])
-        ad.images = await self._ad_repo.list_images(id)
+        try:
+            await self._store_images(id, uploads, start_position=0)
+            await self._ad_repo.delete_images(old_images)
+            self._delete_files_after_commit([image.storage_key for image in old_images])
+            ad.images = await self._ad_repo.list_images(id)
+            await self._db_session.commit()
+        except Exception:
+            await self._db_session.rollback()
+            raise
         return self._view(ad, actor)
 
-    async def reorder_images(self, id: int, actor: User, image_ids: list[int]) -> AdView:
+    async def reorder_images(self, id: int, actor: Actor, image_ids: list[int]) -> AdView:
         ad = await self._get_manageable_ad(id, actor)
         images = await self._ad_repo.list_images(id)
         images_by_id = {image.id: image for image in images}
         if len(image_ids) != len(images) or set(image_ids) != set(images_by_id):
             raise InvalidAdImageError("image_ids must contain every ad image exactly once")
 
-        for position, image_id in enumerate(image_ids):
-            images_by_id[image_id].position = position
-        await self._ad_repo.save_ad(ad)
+        ordered_images = [images_by_id[image_id] for image_id in image_ids]
+        await self._ad_repo.save_image_order(ordered_images)
         ad.images = await self._ad_repo.list_images(id)
+        await self._db_session.commit()
         return self._view(ad, actor)
 
-    async def delete_image(self, id: int, image_id: int, actor: User) -> None:
+    async def delete_image(self, id: int, image_id: int, actor: Actor) -> None:
         ad = await self._get_manageable_ad(id, actor)
         image = await self._ad_repo.get_image(ad_id=id, image_id=image_id)
         if image is None:
@@ -293,14 +298,13 @@ class AdService(AdServiceContract):
         await self._ad_repo.delete_images([image])
 
         remaining_images = await self._ad_repo.list_images(id)
-        for position, remaining_image in enumerate(remaining_images):
-            remaining_image.position = position
-        await self._ad_repo.save_ad(ad)
+        await self._ad_repo.save_image_order(remaining_images)
         ad.images = remaining_images
         self._delete_files_after_commit([storage_key])
+        await self._db_session.commit()
 
     async def get_image_content(
-        self, id: int, image_id: int, viewer: User | None = None
+        self, id: int, image_id: int, viewer: Actor | None = None
     ) -> AdImageContent | None:
         ad_view = await self.get_ad(id, viewer)
         if ad_view is None:
@@ -314,9 +318,9 @@ class AdService(AdServiceContract):
             return None
         return AdImageContent(content=content, content_type=image.content_type)
 
-    async def _get_manageable_ad(self, id: int, actor: User) -> Ad:
+    async def _get_manageable_ad(self, id: int, actor: Actor) -> Ad:
         # Filter by ownership before taking a write lock on the matching row.
-        owner_id = None if self._is_staff(actor) else actor.id
+        owner_id = None if self._is_staff(actor) else actor.user_id
         ad = await self._ad_repo.get_ad(id, include_hidden=True, for_update=True, owner_id=owner_id)
         if ad is None:
             if owner_id is not None and await self._ad_repo.get_ad(id, include_hidden=True):
@@ -374,14 +378,13 @@ class AdService(AdServiceContract):
             except OSError:
                 logging.getLogger(__name__).warning("Could not remove ad image %s", storage_key)
 
-    async def _require_category(self, category_id: int) -> None:
-        if await self._category_repo.get_category_by_id(category_id) is None:
+    async def _lock_category_for_ad(self, category_id: int) -> None:
+        if await self._category_repo.get_category_for_ad(category_id) is None:
             raise CategoryNotFoundError
 
-    def _view(self, ad: Ad, viewer: User | None) -> AdView:
-        is_owner = viewer is not None and ad.owner_id == viewer.id
-        is_staff = self._is_staff(viewer)
-        can_manage = not ad.deleted_at and ad.can_manage(viewer)
+    def _view(self, ad: Ad, viewer: Actor | None) -> AdView:
+        is_owner = viewer is not None and ad.owner_id == viewer.user_id
+        can_manage = ad.can_manage(viewer)
         snapshot = AdSnapshot(
             id=ad.id,
             title=ad.title,
@@ -392,10 +395,9 @@ class AdService(AdServiceContract):
             owner_id=ad.owner_id,
             created_at=ad.created_at,
             updated_at=ad.updated_at,
-            published_at=ad.published_at,
             hidden_at=ad.hidden_at,
             deleted_at=ad.deleted_at,
-            images=[
+            images=tuple(
                 AdImageSnapshot(
                     id=image.id,
                     ad_id=image.ad_id,
@@ -405,29 +407,19 @@ class AdService(AdServiceContract):
                     original_filename=image.original_filename,
                 )
                 for image in ad.images
-            ],
+            ),
         )
         return AdView(
             ad=snapshot,
             is_owner=is_owner,
             can_edit=can_manage,
             can_delete=can_manage,
-            can_moderate=is_staff and not ad.deleted_at,
+            can_moderate=ad.can_moderate(viewer),
         )
 
     @staticmethod
-    def _is_staff(user: User | None) -> bool:
-        return user is not None and user.role == UserRole.STAFF
-
-    @staticmethod
-    def _validate_price(price_minor: int) -> None:
-        if price_minor < 0:
-            raise InvalidAdPriceError
-
-    @staticmethod
-    def _validate_contacts(contacts: str) -> None:
-        if not contacts.strip():
-            raise InvalidAdContactsError
+    def _is_staff(actor: Actor | None) -> bool:
+        return actor is not None and actor.role == UserRole.STAFF
 
     @staticmethod
     def _normalize_filename(filename: str) -> str:

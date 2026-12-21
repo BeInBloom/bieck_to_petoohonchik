@@ -9,7 +9,7 @@ from sqlalchemy.engine import Result
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain import User, UserRole
+from app.domain import NormalizedEmail, User, UserRole
 from app.repositories.user_repository import DuplicateUserEmailError, UserRepository
 
 
@@ -32,7 +32,7 @@ async def test_create_user_translates_postgresql_email_unique_violation() -> Non
 
     with pytest.raises(DuplicateUserEmailError):
         await UserRepository(session).create_user(
-            email="user@example.com",
+            email=NormalizedEmail("user@example.com"),
             display_name="User",
             password_hash="hashed-password",
         )
@@ -53,7 +53,7 @@ async def test_create_user_does_not_mask_other_integrity_errors(
 
     with pytest.raises(IntegrityError) as exc_info:
         await UserRepository(session).create_user(
-            email="user@example.com",
+            email=NormalizedEmail("user@example.com"),
             display_name="User",
             password_hash="hashed-password",
         )
@@ -83,7 +83,7 @@ def test_create_user_persists_user(
             repository = UserRepository(session)
 
             created = await repository.create_user(
-                email="user@example.com",
+                email=NormalizedEmail("user@example.com"),
                 display_name="User",
                 password_hash="hashed-password",
             )
@@ -145,7 +145,7 @@ def test_get_user_by_email_returns_user(
         async with db_session_factory() as session:
             repository = UserRepository(session)
 
-            found = await repository.get_user_by_email("user@example.com")
+            found = await repository.get_user_by_email(NormalizedEmail("user@example.com"))
 
             assert found is not None
             assert found.id == user.id
@@ -161,7 +161,7 @@ def test_get_user_by_email_returns_none_when_missing(
         async with db_session_factory() as session:
             repository = UserRepository(session)
 
-            found = await repository.get_user_by_email("missing@example.com")
+            found = await repository.get_user_by_email(NormalizedEmail("missing@example.com"))
 
             assert found is None
 
@@ -173,7 +173,7 @@ async def test_non_email_integrity_error_is_not_a_duplicate_user(db_session_fact
     async with db_session_factory() as session:
         with pytest.raises(IntegrityError):
             await UserRepository(session).create_user(
-                email="user@example.com",
+                email=NormalizedEmail("user@example.com"),
                 display_name=cast(str, None),
                 password_hash="hash",
             )

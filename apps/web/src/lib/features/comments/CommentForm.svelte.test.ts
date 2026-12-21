@@ -18,3 +18,21 @@ test('comment form contains only content and keeps returned text after an error'
 	expect(document.querySelectorAll('form [name]')).toHaveLength(1);
 	expect(document.querySelector('form [name]')?.getAttribute('name')).toBe('content');
 });
+
+test('counts trimmed Unicode code points and keeps oversized comments editable', async () => {
+	const screen = await render(CommentForm);
+	const field = screen.getByLabelText('Ваш комментарий');
+	const text = '  ' + '🐶'.repeat(5000) + '  ';
+	await field.fill(text);
+	await expect.element(screen.getByText('5000 / 5000')).toBeVisible();
+	await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+
+	await field.fill(text.trimEnd() + '!');
+	await screen.getByRole('button', { name: 'Добавить комментарий' }).click();
+	await expect
+		.element(screen.getByRole('alert'))
+		.toHaveTextContent('Комментарий не должен превышать 5000 символов');
+	await expect.element(field).toHaveValue(text.trimEnd() + '!');
+	await field.fill('Исправлено');
+	await expect.element(screen.getByRole('alert')).not.toBeInTheDocument();
+});

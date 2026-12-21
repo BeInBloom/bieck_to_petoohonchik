@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain import User, UserRole
+from app.domain import NormalizedEmail, User, UserRole
 
 
 class DuplicateUserEmailError(Exception):
@@ -16,7 +16,9 @@ class UserRepositoryContract(ABC):
     async def get_user_by_id(self, id: int) -> User | None: ...
 
     @abstractmethod
-    async def get_user_by_email(self, email: str, *, for_update: bool = False) -> User | None: ...
+    async def get_user_by_email(
+        self, email: NormalizedEmail, *, for_update: bool = False
+    ) -> User | None: ...
 
     @abstractmethod
     async def get_user_by_id_for_update(self, id: int) -> User | None: ...
@@ -25,7 +27,7 @@ class UserRepositoryContract(ABC):
     async def create_user(
         self,
         *,
-        email: str,
+        email: NormalizedEmail,
         display_name: str,
         password_hash: str,
         role: UserRole = UserRole.USER,
@@ -44,7 +46,9 @@ class UserRepository(UserRepositoryContract):
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_user_by_email(self, email: str, *, for_update: bool = False) -> User | None:
+    async def get_user_by_email(
+        self, email: NormalizedEmail, *, for_update: bool = False
+    ) -> User | None:
         stmt = select(User).where(User.email == email)
         if for_update:
             stmt = stmt.with_for_update().execution_options(populate_existing=True)
@@ -64,7 +68,7 @@ class UserRepository(UserRepositoryContract):
     async def create_user(
         self,
         *,
-        email: str,
+        email: NormalizedEmail,
         display_name: str,
         password_hash: str,
         role: UserRole = UserRole.USER,

@@ -7,10 +7,16 @@ from litestar.di import Provide
 from litestar.exceptions import NotAuthorizedException
 from litestar.testing import TestClient
 
-from app.domain import User, UserRole
+from app.domain import Actor, User, UserRole
 from app.domain.comment import Comment
 from app.http.controllers.comments import CommentsController, StaffCommentsController
-from app.services.comment_service import CommentAdNotFoundError, CommentServiceContract
+from app.http.service_exception_mapper import handle_service_error
+from app.services.comment_service import (
+    MAX_COMMENT_CONTENT_LENGTH,
+    CommentAdNotFoundError,
+    CommentServiceContract,
+)
+from app.services.exceptions import PermissionDeniedError, ServiceError
 
 
 def _user(role: UserRole = UserRole.USER) -> User:
@@ -21,6 +27,10 @@ def _user(role: UserRole = UserRole.USER) -> User:
         password_hash="hash",
         role=role,
     )
+
+
+def _actor(role: UserRole = UserRole.USER) -> Actor:
+    return Actor(user_id=23, role=role)
 
 
 def _comment(*, hidden_at: datetime | None = None) -> Comment:
@@ -37,23 +47,24 @@ def _comment(*, hidden_at: datetime | None = None) -> Comment:
 
 def _build_client(
     comment_service: AsyncMock,
-    current_user: User | None,
+    current_actor: Actor | None,
 ) -> TestClient:
     def provide_comment_service() -> CommentServiceContract:
         return comment_service
 
-    def provide_required_current_user() -> User:
-        if current_user is None:
+    def provide_required_actor() -> Actor:
+        if current_actor is None:
             raise NotAuthorizedException("not authenticated")
-        return current_user
+        return current_actor
 
     app = Litestar(
         route_handlers=[CommentsController, StaffCommentsController],
+        exception_handlers={ServiceError: handle_service_error},
         dependencies={
-            "current_user": Provide(lambda: current_user, sync_to_thread=False),
+            "current_actor": Provide(lambda: current_actor, sync_to_thread=False),
             "comment_service": Provide(provide_comment_service, sync_to_thread=False),
-            "required_current_user": Provide(
-                provide_required_current_user,
+            "required_actor": Provide(
+                provide_required_actor,
                 sync_to_thread=False,
             ),
         },
@@ -85,14 +96,14 @@ def test_create_uses_current_user_and_accepts_only_content() -> None:
     service = AsyncMock(spec=CommentServiceContract)
     service.create_comment.return_value = 11
 
-    with _build_client(service, _user()) as client:
+    with _build_client(service, _actor()) as client:
         response = client.post("/ads/7/comments", json={"content": "  Is it available?  "})
 
     assert response.status_code == 201
     assert response.json() == {"status": "ok", "id": 11}
     service.create_comment.assert_awaited_once_with(
         ad_id=7,
-        author_id=23,
+        actor=_actor(),
         content="Is it available?",
     )
 
@@ -100,7 +111,7 @@ def test_create_uses_current_user_and_accepts_only_content() -> None:
 def test_create_rejects_author_spoofing_fields() -> None:
     service = AsyncMock(spec=CommentServiceContract)
 
-    with _build_client(service, _user()) as client:
+    with _build_client(service, _actor()) as client:
         response = client.post(
             "/ads/7/comments",
             json={"content": "Hello", "author_id": 999},
@@ -126,7 +137,7 @@ def test_unavailable_ad_returns_404(method: str) -> None:
     service.list_visible_comments.side_effect = CommentAdNotFoundError
     service.create_comment.side_effect = CommentAdNotFoundError
 
-    with _build_client(service, _user()) as client:
+    with _build_client(service, _actor()) as client:
         response = client.request(
             method,
             "/ads/999/comments",
@@ -141,12 +152,12 @@ def test_staff_list_includes_hidden_comments() -> None:
     service = AsyncMock(spec=CommentServiceContract)
     service.list_all_comments.return_value = [_comment(hidden_at=hidden_at)]
 
-    with _build_client(service, _user(UserRole.STAFF)) as client:
+    with _build_client(service, _actor(UserRole.STAFF)) as client:
         response = client.get("/staff/comments")
 
     assert response.status_code == 200
     assert response.json()[0]["hidden_at"] == "2026-01-02T00:00:00Z"
-    service.list_all_comments.assert_awaited_once_with()
+    service.list_all_comments.assert_awaited_once_with(actor=_actor(UserRole.STAFF))
 
 
 @pytest.mark.parametrize(
@@ -158,13 +169,18 @@ def test_staff_list_rejects_guests_and_regular_users(
     expected_status: int,
 ) -> None:
     service = AsyncMock(spec=CommentServiceContract)
-    user = None if role is None else _user(role)
+    actor = None if role is None else _actor(role)
+    service.list_all_comments.side_effect = PermissionDeniedError("staff access required")
 
-    with _build_client(service, user) as client:
+    with _build_client(service, actor) as client:
         response = client.get("/staff/comments")
 
     assert response.status_code == expected_status
-    service.list_all_comments.assert_not_awaited()
+    if actor is None:
+        service.list_all_comments.assert_not_awaited()
+    else:
+        service.list_all_comments.assert_awaited_once_with(actor=actor)
+        assert response.json()["detail"] == "staff access required"
 
 
 @pytest.mark.parametrize("hidden", [True, False])
@@ -173,12 +189,16 @@ def test_staff_can_hide_and_unhide_comment(hidden: bool) -> None:
     service = AsyncMock(spec=CommentServiceContract)
     service.set_comment_hidden.return_value = _comment(hidden_at=hidden_at)
 
-    with _build_client(service, _user(UserRole.STAFF)) as client:
+    with _build_client(service, _actor(UserRole.STAFF)) as client:
         response = client.patch("/staff/comments/11", json={"hidden": hidden})
 
     assert response.status_code == 200
     assert (response.json()["hidden_at"] is not None) is hidden
-    service.set_comment_hidden.assert_awaited_once_with(11, hidden)
+    service.set_comment_hidden.assert_awaited_once_with(
+        11,
+        hidden,
+        actor=_actor(UserRole.STAFF),
+    )
 
 
 @pytest.mark.parametrize(
@@ -190,20 +210,48 @@ def test_staff_moderation_rejects_guests_and_regular_users(
     expected_status: int,
 ) -> None:
     service = AsyncMock(spec=CommentServiceContract)
-    user = None if role is None else _user(role)
+    actor = None if role is None else _actor(role)
+    service.set_comment_hidden.side_effect = PermissionDeniedError("staff access required")
 
-    with _build_client(service, user) as client:
+    with _build_client(service, actor) as client:
         response = client.patch("/staff/comments/11", json={"hidden": True})
 
     assert response.status_code == expected_status
-    service.set_comment_hidden.assert_not_awaited()
+    if actor is None:
+        service.set_comment_hidden.assert_not_awaited()
+    else:
+        service.set_comment_hidden.assert_awaited_once_with(11, True, actor=actor)
+        assert response.json()["detail"] == "staff access required"
 
 
 def test_staff_moderation_returns_404_for_missing_comment() -> None:
     service = AsyncMock(spec=CommentServiceContract)
     service.set_comment_hidden.return_value = None
 
-    with _build_client(service, _user(UserRole.STAFF)) as client:
+    with _build_client(service, _actor(UserRole.STAFF)) as client:
         response = client.patch("/staff/comments/999", json={"hidden": True})
 
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("content", ["", "   ", "a" * (MAX_COMMENT_CONTENT_LENGTH + 1)])
+def test_create_rejects_blank_and_overlong_content(content: str) -> None:
+    service = AsyncMock(spec=CommentServiceContract)
+
+    with _build_client(service, _actor()) as client:
+        response = client.post("/ads/7/comments", json={"content": content})
+
+    assert response.status_code == 400
+    service.create_comment.assert_not_awaited()
+
+
+def test_create_accepts_content_at_maximum_length() -> None:
+    service = AsyncMock(spec=CommentServiceContract)
+    service.create_comment.return_value = 11
+    content = "a" * MAX_COMMENT_CONTENT_LENGTH
+
+    with _build_client(service, _actor()) as client:
+        response = client.post("/ads/7/comments", json={"content": content})
+
+    assert response.status_code == 201
+    service.create_comment.assert_awaited_once_with(ad_id=7, actor=_actor(), content=content)

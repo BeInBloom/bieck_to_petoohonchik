@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain import PasswordResetTokenHash
 from app.domain.password_reset_token import PasswordResetToken
 
 
@@ -13,17 +14,17 @@ class PasswordResetTokenRepositoryContract(ABC):
         self,
         *,
         user_id: int,
-        token_hash: str,
+        token_hash: PasswordResetTokenHash,
         expires_at: datetime,
     ) -> PasswordResetToken: ...
 
     @abstractmethod
-    async def get_user_id_by_token_hash(self, token_hash: str) -> int | None: ...
+    async def get_user_id_by_token_hash(self, token_hash: PasswordResetTokenHash) -> int | None: ...
 
     @abstractmethod
     async def get_token_by_hash_for_update(
         self,
-        token_hash: str,
+        token_hash: PasswordResetTokenHash,
     ) -> PasswordResetToken | None: ...
 
     @abstractmethod
@@ -38,7 +39,7 @@ class PasswordResetTokenRepository(PasswordResetTokenRepositoryContract):
         self,
         *,
         user_id: int,
-        token_hash: str,
+        token_hash: PasswordResetTokenHash,
         expires_at: datetime,
     ) -> PasswordResetToken:
         token = PasswordResetToken(
@@ -50,14 +51,14 @@ class PasswordResetTokenRepository(PasswordResetTokenRepositoryContract):
         await self._db_session.flush()
         return token
 
-    async def get_user_id_by_token_hash(self, token_hash: str) -> int | None:
+    async def get_user_id_by_token_hash(self, token_hash: PasswordResetTokenHash) -> int | None:
         return await self._db_session.scalar(
             select(PasswordResetToken.user_id).where(PasswordResetToken.token_hash == token_hash)
         )
 
     async def get_token_by_hash_for_update(
         self,
-        token_hash: str,
+        token_hash: PasswordResetTokenHash,
     ) -> PasswordResetToken | None:
         stmt = (
             select(PasswordResetToken)

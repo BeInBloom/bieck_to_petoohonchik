@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain import Session
+from app.domain import Session, SessionTokenHash
 
 
 class SessionRepositoryContract(ABC):
@@ -13,15 +13,17 @@ class SessionRepositoryContract(ABC):
         self,
         *,
         user_id: int,
-        token_hash: str,
+        token_hash: SessionTokenHash,
         expires_at: datetime,
     ) -> Session: ...
 
     @abstractmethod
-    async def get_session_by_token_hash(self, token_hash: str) -> Session | None: ...
+    async def get_session_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None: ...
 
     @abstractmethod
-    async def get_active_session_by_token_hash(self, token_hash: str) -> Session | None: ...
+    async def get_active_session_by_token_hash(
+        self, token_hash: SessionTokenHash
+    ) -> Session | None: ...
 
     @abstractmethod
     async def delete_session(self, id: int) -> None: ...
@@ -33,7 +35,9 @@ class SessionRepositoryContract(ABC):
     async def revoke_session(self, id: int, revoked_at: datetime) -> None: ...
 
     @abstractmethod
-    async def revoke_session_by_token_hash(self, token_hash: str, revoked_at: datetime) -> None: ...
+    async def revoke_session_by_token_hash(
+        self, token_hash: SessionTokenHash, revoked_at: datetime
+    ) -> None: ...
 
     @abstractmethod
     async def revoke_user_sessions(self, user_id: int, revoked_at: datetime) -> None: ...
@@ -42,7 +46,7 @@ class SessionRepositoryContract(ABC):
     async def revoke_user_sessions_except_token_hash(
         self,
         user_id: int,
-        token_hash: str,
+        token_hash: SessionTokenHash,
         revoked_at: datetime,
     ) -> None: ...
 
@@ -55,7 +59,7 @@ class SessionRepository(SessionRepositoryContract):
         self,
         *,
         user_id: int,
-        token_hash: str,
+        token_hash: SessionTokenHash,
         expires_at: datetime,
     ) -> Session:
         session = Session(
@@ -67,12 +71,14 @@ class SessionRepository(SessionRepositoryContract):
         await self._db_session.flush()
         return session
 
-    async def get_session_by_token_hash(self, token_hash: str) -> Session | None:
+    async def get_session_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
         stmt = select(Session).where(Session.token_hash == token_hash)
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_active_session_by_token_hash(self, token_hash: str) -> Session | None:
+    async def get_active_session_by_token_hash(
+        self, token_hash: SessionTokenHash
+    ) -> Session | None:
         stmt = select(Session).where(
             Session.token_hash == token_hash,
             Session.revoked_at.is_(None),
@@ -97,7 +103,9 @@ class SessionRepository(SessionRepositoryContract):
         )
         await self._db_session.execute(stmt)
 
-    async def revoke_session_by_token_hash(self, token_hash: str, revoked_at: datetime) -> None:
+    async def revoke_session_by_token_hash(
+        self, token_hash: SessionTokenHash, revoked_at: datetime
+    ) -> None:
         stmt = (
             update(Session)
             .where(Session.token_hash == token_hash, Session.revoked_at.is_(None))
@@ -116,7 +124,7 @@ class SessionRepository(SessionRepositoryContract):
     async def revoke_user_sessions_except_token_hash(
         self,
         user_id: int,
-        token_hash: str,
+        token_hash: SessionTokenHash,
         revoked_at: datetime,
     ) -> None:
         stmt = (

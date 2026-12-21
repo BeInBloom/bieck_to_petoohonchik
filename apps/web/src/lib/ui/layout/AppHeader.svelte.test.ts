@@ -69,3 +69,13 @@ test('mobile menu exposes state and closes with Escape', async () => {
 		.element(screen.getByRole('button', { name: 'Открыть меню' }))
 		.toHaveAttribute('aria-expanded', 'false');
 });
+
+test('guests can browse the catalog and start posting from the header', async () => {
+	const screen = await render(AppHeader, { user: null });
+	await expect
+		.element(screen.getByRole('link', { name: 'Каталог' }))
+		.toHaveAttribute('href', '/ads');
+	await expect
+		.element(screen.getByRole('link', { name: 'Подать объявление' }))
+		.toHaveAttribute('href', '/ads/new');
+});

@@ -5,7 +5,6 @@ from io import BytesIO
 from unittest.mock import AsyncMock
 
 import pytest
-from litestar.exceptions import LitestarException
 from litestar.testing import TestClient
 from PIL import Image
 from sqlalchemy import func, select
@@ -14,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import Settings
 from app.domain import Ad, Category, User, UserRole
 from app.domain.ad import AdImage
+from app.domain.comment import Comment
 
 
 def _make_png_content() -> bytes:
@@ -105,7 +105,7 @@ def test_get_ad_returns_ad(
     assert response.json()["description"] == "Healthy puppy"
     assert response.json()["price_minor"] == 150_000
     assert response.json()["category_id"] == 1
-    assert response.json()["published_at"] is None
+    assert "published_at" not in response.json()
     assert response.json()["deleted_at"] is None
     assert response.json()["created_at"] is not None
     assert response.json()["updated_at"] is not None
@@ -486,6 +486,32 @@ def test_unhide_ad_returns_serialized_visible_ad_after_database_commit(
     assert response.json()["can_moderate"] is True
 
 
+@pytest.mark.parametrize(("image_count", "expected_status"), [(10, 200), (11, 400)])
+def test_image_upload_enforces_ten_image_limit(
+    client: TestClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+    image_count: int,
+    expected_status: int,
+) -> None:
+    _seed_category(db_session_factory)
+    _register_user(client)
+    ad_id = _create_ad(client)
+    png_content = _make_png_content()
+
+    response = client.post(
+        f"/ads/{ad_id}/images",
+        files=[
+            ("data", (f"{index}.png", png_content, "image/png")) for index in range(image_count)
+        ],
+    )
+
+    assert response.status_code == expected_status
+    images = client.get(f"/ads/{ad_id}").json()["images"]
+    assert [image["position"] for image in images] == (
+        list(range(10)) if expected_status == 200 else []
+    )
+
+
 def test_delete_image_normalizes_and_reorders_remaining_images_and_cleans_storage(
     client: TestClient,
     db_session_factory: async_sessionmaker[AsyncSession],
@@ -648,10 +674,40 @@ def test_put_ad_failed_commit_rolls_back_gallery_and_ad(
     old_files = list(test_settings.media_root.rglob("*.png"))
     with monkeypatch.context() as patch:
         patch.setattr(AsyncSession, "commit", AsyncMock(side_effect=RuntimeError("commit failed")))
-        with pytest.raises(LitestarException, match="after response started"):
-            client.put(path, files=_edit_files(ids, [], ids, png))
+        response = client.put(path, files=_edit_files(ids, [], ids, png))
+    assert response.status_code == 500
     assert client.get(path).json() == current
     assert list(test_settings.media_root.rglob("*.png")) == old_files
+
+
+def test_comment_commit_failure_returns_500_and_rolls_back(
+    client: TestClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _seed_category(db_session_factory)
+    _register_user(client)
+    ad_id = _create_ad(client)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            AsyncSession,
+            "commit",
+            AsyncMock(side_effect=RuntimeError("commit failed")),
+        )
+        response = client.post(
+            f"/ads/{ad_id}/comments",
+            json={"content": "Will roll back"},
+        )
+
+    assert response.status_code == 500
+
+    async def check_rollback() -> None:
+        async with db_session_factory() as session:
+            comment = await session.scalar(select(Comment).where(Comment.ad_id == ad_id))
+            assert comment is None
+
+    asyncio.run(check_rollback())
 
 
 def test_comment_access_across_ad_states_and_roles(client, db_session_factory):
@@ -698,3 +754,50 @@ def test_comment_access_across_ad_states_and_roles(client, db_session_factory):
     assert client.delete(path).status_code == 204
     check_access("deleted")
     assert len(client.get("/staff/comments").json()) == 7
+
+
+def test_invalid_ad_input_never_persists_on_create_patch_or_multipart_put(
+    client: TestClient, db_session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    _seed_category(db_session_factory)
+    _register_user(client)
+    path = f"/ads/{_create_ad(client)}"
+    original = client.get(path).json()
+    fields = {
+        "title": "Changed",
+        "description": "New",
+        "contacts": "@new",
+        "price_minor": 200,
+        "category_id": 1,
+    }
+    gallery = {"original_image_ids": [], "image_order": [], "deleted_image_ids": []}
+    for key, value in (
+        ("title", ""),
+        ("description", " "),
+        ("contacts", "\x1c"),
+        ("title", "\x1f"),
+        ("description", "text\x00"),
+        ("contacts", "a\x07b"),
+        ("price_minor", -1),
+        ("price_minor", 2**63),
+        ("category_id", 0),
+        ("category_id", 2**63),
+    ):
+        data = {**fields, key: value}
+        assert client.post("/ads", json=data).status_code == 400
+        assert client.patch(path, json=data).status_code == 400
+        files = {"payload": (None, json.dumps({**data, **gallery}))}
+        assert client.put(path, files=files).status_code == 400
+
+    assert _count_ads(db_session_factory) == 1
+    assert client.get(path).json() == original
+
+
+def test_owner_cannot_moderate_own_ad(client: TestClient, db_session_factory) -> None:
+    _seed_category(db_session_factory)
+    _register_user(client)
+    path = f"/ads/{_create_ad(client)}"
+    response = client.post(f"{path}/hide")
+    assert response.status_code == 403
+    assert response.json()["detail"] == "permission denied"
+    assert client.get(path).json()["hidden_at"] is None

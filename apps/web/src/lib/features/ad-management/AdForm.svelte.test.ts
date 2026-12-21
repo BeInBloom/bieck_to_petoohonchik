@@ -1,6 +1,7 @@
 import { userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { expect, test } from 'vitest';
+import { imageDataUrl, imageFile } from '$lib/testing/images';
 import AdForm from './AdForm.svelte';
 
 const values = {
@@ -26,8 +27,8 @@ test('renders existing image order and keeps hint and error descriptions unique'
 		categories: [{ id: 1, name: 'Собаки', slug: 'dogs', parent_id: null }],
 		initialValues: values,
 		images: [
-			{ id: 11, src: '/first.png', name: 'first.png' },
-			{ id: 12, src: '/second.png', name: 'second.png' }
+			{ id: 11, src: imageDataUrl('red'), name: 'first.png' },
+			{ id: 12, src: imageDataUrl('green'), name: 'second.png' }
 		],
 		result: {
 			values,
@@ -63,16 +64,35 @@ test('renders existing image order and keeps hint and error descriptions unique'
 	expect(new Set(ids).size).toBe(ids.length);
 });
 
+test('chooses a cover before the first upload and submits the files in preview order', async () => {
+	const screen = await render(AdForm, { categories: [], initialValues: values, images: [] });
+	const input = screen.getByLabelText('Добавить изображения');
+	await userEvent.upload(
+		input,
+		['first.png', 'cover.png'].map((name) => imageFile(name))
+	);
+	await screen.getByRole('button', { name: 'Следующее изображение' }).click();
+	await screen.getByRole('button', { name: 'Сделать основным' }).click();
+	const image = screen.getByRole('img', { name: 'cover.png' });
+	await expect.element(image).toBeVisible();
+	await (image.element() as HTMLImageElement).decode();
+	const form = new FormData((input.element() as HTMLInputElement).form!);
+	expect(form.getAll('images').map((file) => (file as File).name)).toEqual([
+		'cover.png',
+		'first.png'
+	]);
+});
+
 test('appends dropped images to the selection and submits them in order', async () => {
 	const screen = await render(AdForm, { categories: [] });
 	const field = screen.getByLabelText('Добавить изображения');
 	const input = field.element() as HTMLInputElement;
-	await userEvent.upload(field, new File(['first'], 'first.png', { type: 'image/png' }));
+	await userEvent.upload(field, imageFile('first.png'));
 
 	const drag = dragFiles(
 		input,
-		new File(['second'], 'second.webp', { type: 'image/webp' }),
-		new File(['third'], 'third.jpg', { type: 'image/jpeg' })
+		imageFile('second.webp', 'image/webp'),
+		imageFile('third.jpg', 'image/jpeg')
 	);
 	expect(drag('dragover').defaultPrevented).toBe(true);
 	await expect.element(screen.getByText('Отпустите файлы здесь')).toBeVisible();
@@ -93,7 +113,7 @@ test('blocks invalid drops until the offending file is removed', async () => {
 	const screen = await render(AdForm, { categories: [] });
 	const input = screen.getByLabelText('Добавить изображения').element() as HTMLInputElement;
 	const submit = screen.getByRole('button', { name: 'Сохранить объявление' });
-	dragFiles(input, new File(['png'], 'valid.png', { type: 'image/png' }))('drop');
+	dragFiles(input, imageFile('valid.png'))('drop');
 	dragFiles(input, new File(['text'], 'notes.txt', { type: 'text/plain' }))('drop');
 	await expect
 		.element(screen.getByText('Допустимы только изображения JPEG, PNG и WebP.'))

@@ -1,19 +1,28 @@
 from abc import ABC, abstractmethod
 
-from sqlalchemy import column, exists, select, table
+from sqlalchemy import column, exists, func, select, table
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain import Category
+from app.domain.category import CategorySlug
 
 _AD_TABLE = table("ad", column("category_id"))
+_CATEGORY_TREE_LOCK_KEY = 0x6C69746573746172
 
 
 class DuplicateCategorySlugError(Exception):
     pass
 
 
+class CategoryDeleteConflictError(Exception):
+    pass
+
+
 class CategoryRepositoryContract(ABC):
+    @abstractmethod
+    async def lock_category_tree(self) -> None: ...
+
     @abstractmethod
     async def list_categories(self) -> list[Category]: ...
 
@@ -24,11 +33,14 @@ class CategoryRepositoryContract(ABC):
     async def get_category_by_id(self, id: int) -> Category | None: ...
 
     @abstractmethod
+    async def get_category_for_ad(self, category_id: int) -> Category | None: ...
+
+    @abstractmethod
     async def create_category(
         self,
         *,
         name: str,
-        slug: str,
+        slug: CategorySlug,
         parent_id: int | None,
     ) -> Category: ...
 
@@ -38,7 +50,7 @@ class CategoryRepositoryContract(ABC):
         category: Category,
         *,
         name: str,
-        slug: str,
+        slug: CategorySlug,
         parent_id: int | None,
     ) -> Category: ...
 
@@ -56,6 +68,9 @@ class CategoryRepository(CategoryRepositoryContract):
     def __init__(self, db_session: AsyncSession) -> None:
         self._db_session = db_session
 
+    async def lock_category_tree(self) -> None:
+        await self._db_session.execute(select(func.pg_advisory_xact_lock(_CATEGORY_TREE_LOCK_KEY)))
+
     async def list_categories(self) -> list[Category]:
         stmt = select(Category).order_by(Category.name)
         result = await self._db_session.execute(stmt)
@@ -71,11 +86,19 @@ class CategoryRepository(CategoryRepositoryContract):
         result = await self._db_session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_category_for_ad(self, category_id: int) -> Category | None:
+        stmt = (
+            select(Category)
+            .where(Category.id == category_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        return await self._db_session.scalar(stmt)
+
     async def create_category(
         self,
         *,
         name: str,
-        slug: str,
+        slug: CategorySlug,
         parent_id: int | None,
     ) -> Category:
         category = Category(name=name, slug=slug, parent_id=parent_id)
@@ -88,7 +111,7 @@ class CategoryRepository(CategoryRepositoryContract):
         category: Category,
         *,
         name: str,
-        slug: str,
+        slug: CategorySlug,
         parent_id: int | None,
     ) -> Category:
         category.name = name
@@ -98,8 +121,13 @@ class CategoryRepository(CategoryRepositoryContract):
         return category
 
     async def delete_category(self, category: Category) -> None:
-        await self._db_session.delete(category)
-        await self._db_session.flush()
+        try:
+            await self._db_session.delete(category)
+            await self._db_session.flush()
+        except IntegrityError as error:
+            if getattr(error.orig, "sqlstate", None) == "23503":
+                raise CategoryDeleteConflictError() from error
+            raise
 
     async def has_children(self, category_id: int) -> bool:
         stmt = select(exists().where(Category.parent_id == category_id))

@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from app.domain import RawPasswordResetToken
 from app.services.password_reset_mailer import SMTPConfig, SMTPPasswordResetMailer
 
 
@@ -68,7 +69,9 @@ async def test_smtp_mailer_sends_reset_link_without_network_dependencies(
         )
     )
 
-    await mailer.send_password_reset(email="user@example.com", raw_token="raw token+/")
+    await mailer.send_password_reset(
+        email="user@example.com", raw_token=RawPasswordResetToken("raw token+/")
+    )
 
     smtp = RecordingSMTP.instances[0]
     assert (smtp.host, smtp.port, smtp.timeout) == ("smtp.example.com", 2525, 10)
@@ -108,7 +111,9 @@ async def test_smtp_ssl_uses_default_certificate_and_hostname_verification(
         )
     )
 
-    await mailer.send_password_reset(email="user@example.com", raw_token="raw-token")
+    await mailer.send_password_reset(
+        email="user@example.com", raw_token=RawPasswordResetToken("raw-token")
+    )
 
     smtp = cast(RecordingSMTPSSL, RecordingSMTPSSL.instances[0])
     assert smtp.ssl_context.verify_mode == ssl.CERT_REQUIRED
@@ -139,7 +144,9 @@ async def test_local_plaintext_smtp_does_not_create_tls_context(
         )
     )
 
-    await mailer.send_password_reset(email="user@example.com", raw_token="raw-token")
+    await mailer.send_password_reset(
+        email="user@example.com", raw_token=RawPasswordResetToken("raw-token")
+    )
 
     assert RecordingSMTP.instances[0].message is not None
     assert RecordingSMTP.instances[0].started_tls is False

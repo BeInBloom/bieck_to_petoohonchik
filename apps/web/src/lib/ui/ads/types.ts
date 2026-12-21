@@ -9,7 +9,6 @@ export type AdCardData = {
 	description: string;
 	price_minor: number | null;
 	created_at: string;
-	published_at?: string | null;
 	category_name?: string | null;
 	images?: ReadonlyArray<AdCardImage>;
 	status?: 'active' | 'hidden' | 'deleted';

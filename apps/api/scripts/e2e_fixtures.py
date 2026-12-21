@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.engine import create_database_engine
-from app.domain import Category, User, UserRole
+from app.domain import Category, NewPassword, User, UserRole
 from app.security.password_hasher import PasswordHasher
 
 PARENT_CATEGORY_SLUG = "e2e-parent"
@@ -33,7 +33,7 @@ async def seed_e2e_fixtures(database_url: str, *, staff_email: str, staff_passwo
 async def _seed_staff(session: AsyncSession, email: str, password: str) -> None:
     result = await session.execute(select(User).where(User.email == email))
     staff = result.scalar_one_or_none()
-    password_hash = await PasswordHasher().hash(password)
+    password_hash = await PasswordHasher().hash(NewPassword(password))
     if staff is None:
         session.add(
             User(

@@ -57,6 +57,31 @@ for (const javaScriptEnabled of [true, false]) {
 	test.describe(javaScriptEnabled ? 'enhanced comments' : 'native comments', () => {
 		test.use({ javaScriptEnabled });
 
+		test('лимит учитывает emoji и внешние пробелы, ошибка сохраняет текст', async ({
+			page,
+			request,
+			context
+		}, info) => {
+			const ad = await createAd(request, info.config.metadata.apiUrl);
+			await authenticatePage(context, request);
+			await page.goto(`/ads/${ad.id}`);
+			const field = page.getByLabel('Ваш комментарий');
+			const submit = page.getByRole('button', { name: 'Добавить комментарий' });
+			const limit = 'test '.repeat(999) + 'test🐶';
+			const oversized = `  ${limit}!  `;
+			await field.fill(oversized);
+			await submit.click();
+			await expect(page.getByRole('alert')).toHaveText(
+				'Комментарий не должен превышать 5000 символов'
+			);
+			await expect(field).toHaveValue(oversized);
+			await expect(page.getByText('5001 / 5000')).toBeVisible();
+			await field.fill(`  ${limit}  `);
+			await submit.click();
+			await expect(page.locator('.comment')).toContainText(limit);
+			await expect(field).toHaveValue('');
+		});
+
 		test('гость возвращается из login к объявлению и добавляет content-only комментарий, ошибка сохраняет текст', async ({
 			page,
 			request

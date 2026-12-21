@@ -131,6 +131,9 @@
 		justify-content: space-between;
 		gap: 1rem;
 		margin-bottom: 1.5rem;
+		padding: clamp(1rem, 3vw, 2rem);
+		border-radius: 20px;
+		background: var(--lavender);
 	}
 
 	.page-header__eyebrow {
@@ -142,7 +145,7 @@
 
 	.page-header h1 {
 		margin: 0;
-		font-size: clamp(1.8rem, 4vw, 2.4rem);
+		font-size: clamp(1.3rem, 3vw, 2rem);
 		line-height: 1.15;
 	}
 

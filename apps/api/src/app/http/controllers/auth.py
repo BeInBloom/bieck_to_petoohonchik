@@ -14,7 +14,7 @@ from litestar.status_codes import (
 )
 
 from app.config import Settings
-from app.domain import User
+from app.domain import NewPassword, RawPasswordResetToken, RawSessionToken, User
 from app.http.schemas.auth import (
     AuthResponse,
     LoginRequest,
@@ -24,9 +24,7 @@ from app.http.schemas.auth import (
     RegisterRequest,
     UserRead,
 )
-from app.http.service_exception_mapper import service_exception_mapper
 from app.services.auth_service import AuthServiceContract
-from app.services.exceptions import ServiceError
 from app.services.password_reset_mailer import PasswordResetMailerContract
 from app.services.password_reset_service import PasswordResetEmail, PasswordResetServiceContract
 
@@ -44,14 +42,11 @@ class AuthController(Controller):
         settings: Annotated[Settings, Dependency(skip_validation=True)],
         auth_service: Annotated[AuthServiceContract, Dependency(skip_validation=True)],
     ) -> Response[AuthResponse]:
-        try:
-            result = await auth_service.register(
-                email=data.email,
-                display_name=data.display_name,
-                password=data.password,
-            )
-        except ServiceError as error:
-            service_exception_mapper.raise_http_exception(error)
+        result = await auth_service.register(
+            email=data.email,
+            display_name=data.display_name,
+            password=NewPassword(data.password),
+        )
 
         return Response(
             AuthResponse(user=UserRead.validate_value(result.user)),
@@ -66,13 +61,10 @@ class AuthController(Controller):
         settings: Annotated[Settings, Dependency(skip_validation=True)],
         auth_service: Annotated[AuthServiceContract, Dependency(skip_validation=True)],
     ) -> Response[AuthResponse]:
-        try:
-            result = await auth_service.login(
-                email=data.email,
-                password=data.password,
-            )
-        except ServiceError as error:
-            service_exception_mapper.raise_http_exception(error)
+        result = await auth_service.login(
+            email=data.email,
+            password=data.password,
+        )
 
         return Response(
             AuthResponse(user=UserRead.validate_value(result.user)),
@@ -90,7 +82,7 @@ class AuthController(Controller):
         session_token = request.cookies.get(self.SESSION_COOKIE_NAME)
 
         if session_token:
-            await auth_service.logout(session_token)
+            await auth_service.logout(RawSessionToken(session_token))
 
         return Response(
             None,
@@ -117,15 +109,11 @@ class AuthController(Controller):
         if not session_token:
             raise NotAuthorizedException("not authenticated")
 
-        try:
-            await auth_service.change_password(
-                user_id=required_current_user.id,
-                current_session_token=session_token,
-                current_password=data.current_password,
-                new_password=data.new_password,
-            )
-        except ServiceError as error:
-            service_exception_mapper.raise_http_exception(error)
+        await auth_service.change_password(
+            current_session_token=RawSessionToken(session_token),
+            current_password=data.current_password,
+            new_password=NewPassword(data.new_password),
+        )
 
         return Response(None, status_code=HTTP_204_NO_CONTENT)
 
@@ -156,13 +144,10 @@ class AuthController(Controller):
             PasswordResetServiceContract, Dependency(skip_validation=True)
         ],
     ) -> Response[None]:
-        try:
-            await password_reset_service.reset_password(
-                raw_token=data.token,
-                new_password=data.new_password,
-            )
-        except ServiceError as error:
-            service_exception_mapper.raise_http_exception(error)
+        await password_reset_service.reset_password(
+            raw_token=RawPasswordResetToken(data.token),
+            new_password=NewPassword(data.new_password),
+        )
 
         return Response(None, status_code=HTTP_204_NO_CONTENT)
 

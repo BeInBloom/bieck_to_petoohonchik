@@ -16,11 +16,19 @@
 	role={variant === 'error' ? 'alert' : 'status'}
 	aria-live={variant === 'error' ? 'assertive' : 'polite'}
 >
-	<svg class="status-notice__icon" viewBox="0 0 24 24" aria-hidden="true">
-		<circle cx="12" cy="12" r="9"></circle>
-		<path d="M12 11v6"></path>
-		<path d="M12 7h.01"></path>
-	</svg>
+	{#if variant === 'success'}
+		<svg class="status-notice__icon" viewBox="0 0 24 24" aria-hidden="true"
+			><path d="M12 2l3 3h4v4l3 3-3 3v4h-4l-3 3-3-3H5v-4l-3-3 3-3V5h4Z" fill="var(--lime)" /><path
+				d="m8 12 3 3 5-6"
+			/></svg
+		>
+	{:else}
+		<svg class="status-notice__icon" viewBox="0 0 24 24" aria-hidden="true">
+			<circle cx="12" cy="12" r="9"></circle>
+			<path d="M12 11v6"></path>
+			<path d="M12 7h.01"></path>
+		</svg>
+	{/if}
 	<div class="status-notice__content">
 		{#if title}
 			<strong class="status-notice__title">{title}</strong>
@@ -46,14 +54,14 @@
 	}
 
 	.status-notice--info {
-		--notice-border: #b7d7e8;
-		--notice-bg: #eef8fc;
-		--notice-text: #245b73;
+		--notice-border: var(--lavender);
+		--notice-bg: var(--surface-muted);
+		--notice-text: var(--primary-hover);
 	}
 
 	.status-notice--success {
-		--notice-border: #b8ddcf;
-		--notice-bg: #effaf5;
+		--notice-border: var(--lime);
+		--notice-bg: #f3ffe4;
 		--notice-text: #176247;
 	}
 

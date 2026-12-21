@@ -20,6 +20,22 @@
 <style>
 	.ad-grid {
 		display: grid;
-		gap: 1rem;
+		gap: clamp(0.75rem, 1.5vw, 1.25rem);
+		grid-template-columns: repeat(var(--columns, 4), minmax(0, 1fr));
+	}
+	@media (max-width: 1080px) {
+		.ad-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+	@media (max-width: 940px) {
+		.ad-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	@media (max-width: 369px) {
+		.ad-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 </style>

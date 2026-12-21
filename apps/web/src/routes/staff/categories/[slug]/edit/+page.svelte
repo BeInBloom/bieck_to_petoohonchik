@@ -9,7 +9,7 @@
 
 <svelte:head>
 	<title
-		>{data.category ? `Редактирование ${data.category.name}` : 'Категория'} — модерация — Litestar</title
+		>{data.category ? `Редактирование ${data.category.name}` : 'Категория'} — модерация — Pets Board</title
 	>
 </svelte:head>
 

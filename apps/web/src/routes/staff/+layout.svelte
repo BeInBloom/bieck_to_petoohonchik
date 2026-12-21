@@ -55,8 +55,9 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 1rem;
-		padding-bottom: 1rem;
-		border-bottom: 1px solid var(--border);
+		background: var(--surface-muted);
+		padding: 1rem 1.25rem;
+		border-radius: 16px;
 	}
 
 	.staff-header__eyebrow,
@@ -74,7 +75,8 @@
 
 	.staff-header__title {
 		margin-top: 0.2rem;
-		font-size: 1.25rem;
+		font-family: var(--display);
+		font-size: 1.125rem;
 		font-weight: 750;
 	}
 
@@ -101,8 +103,8 @@
 	}
 
 	.staff-nav a[aria-current='page'] {
-		background: color-mix(in srgb, var(--primary) 10%, var(--surface));
-		color: var(--primary-hover);
+		background: var(--primary);
+		color: white;
 	}
 
 	.staff-loading {
@@ -117,8 +119,7 @@
 		}
 
 		.staff-nav {
-			display: grid;
-			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 0.25rem;
 			width: 100%;
 		}
 

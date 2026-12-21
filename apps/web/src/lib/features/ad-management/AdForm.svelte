@@ -84,6 +84,17 @@
 		};
 	});
 
+	function selectNewCover() {
+		const ordered = [...selectedFiles];
+		const [cover] = ordered.splice(activeImageIndex, 1);
+		if (!cover) return;
+		const transfer = new DataTransfer();
+		transfer.items.add(cover);
+		for (const file of ordered) transfer.items.add(file);
+		files = transfer.files;
+		activeImageIndex = 0;
+	}
+
 	function moveImage(index: number, destination: number) {
 		if (destination < 0 || destination >= existingImages.length) return;
 		const reordered = [...existingImages];
@@ -135,12 +146,14 @@
 		{/if}
 	{/if}
 
-	<div class="ad-form__fields">
+	<section class="ad-form__fields" aria-labelledby="ad-info">
+		<h2 id="ad-info">Об объявлении</h2>
 		<FormField id="ad-title" label="Заголовок">
 			<input
 				class="field-control"
 				id="ad-title"
 				name="title"
+				placeholder="Переноска для кошки"
 				value={values.title}
 				maxlength="256"
 				required
@@ -237,7 +250,7 @@
 				{/if}
 			</FormField>
 		</div>
-	</div>
+	</section>
 
 	<section class="ad-form__media" aria-labelledby="ad-images-heading">
 		<div class="ad-form__media-heading">
@@ -247,18 +260,43 @@
 			</p>
 		</div>
 
-		<ImageGallery
-			images={galleryImages}
-			bind:activeIndex={activeImageIndex}
-			label="Предпросмотр изображений объявления"
-			placeholderLabel="Добавьте изображения для предпросмотра"
-		/>
+		<FormField id="ad-images" label="Добавить изображения">
+			<FileField
+				id="ad-images"
+				name="images"
+				bind:files
+				disabled={submitting}
+				aria-describedby={['ad-images-order-hint', imageError ? 'ad-images-error' : undefined]
+					.filter(Boolean)
+					.join(' ')}
+			/>
+			{#if imageError}<FieldMessage
+					id="ad-images-error"
+					variant="error"
+					message={imageError}
+				/>{/if}
+		</FormField>
+		{#if galleryImages.length}
+			<ImageGallery
+				images={galleryImages}
+				bind:activeIndex={activeImageIndex}
+				label="Предпросмотр изображений объявления"
+			/>
+			{#if !retainedCount && activeImageIndex > 0}
+				<Button variant="secondary" onclick={selectNewCover} disabled={submitting}
+					>Сделать основным</Button
+				>
+			{:else if activeImageIndex === 0}
+				<strong>Обложка объявления</strong>
+			{/if}
+		{/if}
 
 		{#if existingImages.length > 0}
 			<ul class="ad-form__image-list" aria-label="Загруженные изображения">
 				{#each existingImages as image, index (image.id)}
 					<li class:ad-form__image--removed={image.remove}>
-						<span class="ad-form__image-name">
+						<span class="ad-form__image-name"
+							><img src={image.src} alt="" width="52" height="52" />
 							{#if image.id === mainImageId}<strong>Основное:</strong>{/if}
 							{image.name}
 						</span>
@@ -302,23 +340,6 @@
 				{/each}
 			</ul>
 		{/if}
-
-		<FormField id="ad-images" label="Добавить изображения">
-			<FileField
-				id="ad-images"
-				name="images"
-				bind:files
-				disabled={submitting}
-				aria-describedby={['ad-images-order-hint', imageError ? 'ad-images-error' : undefined]
-					.filter(Boolean)
-					.join(' ')}
-			/>
-			{#if imageError}<FieldMessage
-					id="ad-images-error"
-					variant="error"
-					message={imageError}
-				/>{/if}
-		</FormField>
 	</section>
 
 	<div class="ad-form__actions">
@@ -333,17 +354,18 @@
 	.ad-form {
 		display: grid;
 		gap: 1.5rem;
-		padding: 1.25rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		box-shadow: var(--shadow-sm);
+		grid-template-columns: minmax(0, 1fr);
 	}
 
 	.ad-form__fields,
 	.ad-form__media {
 		display: grid;
 		gap: 1.1rem;
+		grid-template-columns: minmax(0, 1fr);
+		padding: clamp(1rem, 3vw, 2rem);
+		border: 1px solid var(--border);
+		background: white;
+		border-radius: 20px;
 	}
 
 	.ad-form__row {
@@ -351,12 +373,8 @@
 		gap: 1rem;
 	}
 
-	.ad-form__media {
-		padding-top: 1.5rem;
-		border-top: 1px solid var(--border);
-	}
-
-	.ad-form__media-heading h2 {
+	h2 {
+		font-family: var(--display);
 		margin: 0;
 		font-size: 1.15rem;
 	}
@@ -391,7 +409,17 @@
 		text-decoration: line-through;
 	}
 
+	.ad-form__image-name img {
+		width: 52px;
+		height: 52px;
+		object-fit: cover;
+		border-radius: 10px;
+	}
 	.ad-form__image-name {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		flex-wrap: wrap;
 		min-width: 0;
 		overflow-wrap: anywhere;
 		font-size: 0.9rem;
@@ -405,7 +433,7 @@
 	}
 
 	.ad-form__image-actions :global(.button) {
-		min-height: 38px;
+		min-height: 44px;
 		padding: 0.55rem 0.7rem;
 		font-size: 0.82rem;
 	}
@@ -414,7 +442,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4rem;
-		min-height: 38px;
+		min-height: 44px;
 		font-size: 0.875rem;
 		cursor: pointer;
 	}
@@ -437,10 +465,6 @@
 	}
 
 	@media (min-width: 640px) {
-		.ad-form {
-			padding: 1.75rem;
-		}
-
 		.ad-form__row {
 			grid-template-columns: 1fr 1fr;
 		}

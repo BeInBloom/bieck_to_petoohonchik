@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain import Session, User
+from app.domain import Session, SessionTokenHash, User
 from app.repositories.session_repository import SessionRepository
 
 
@@ -24,7 +24,7 @@ def test_create_session_persists_session(
             repository = SessionRepository(session)
             created = await repository.create_session(
                 user_id=user.id,
-                token_hash="token-hash-1",
+                token_hash=SessionTokenHash("token-hash-1"),
                 expires_at=datetime.now(timezone.utc) + timedelta(days=7),
             )
             await session.commit()
@@ -64,7 +64,7 @@ def test_get_session_by_token_hash_returns_session(
 
         async with db_session_factory() as session:
             repository = SessionRepository(session)
-            found = await repository.get_session_by_token_hash("token-hash-1")
+            found = await repository.get_session_by_token_hash(SessionTokenHash("token-hash-1"))
 
             assert found is not None
             assert found.user_id == user.id
@@ -112,9 +112,15 @@ def test_get_active_session_by_token_hash_filters_revoked_and_expired(
         async with db_session_factory() as session:
             repository = SessionRepository(session)
 
-            active = await repository.get_active_session_by_token_hash("token-active")
-            expired = await repository.get_active_session_by_token_hash("token-expired")
-            revoked = await repository.get_active_session_by_token_hash("token-revoked")
+            active = await repository.get_active_session_by_token_hash(
+                SessionTokenHash("token-active")
+            )
+            expired = await repository.get_active_session_by_token_hash(
+                SessionTokenHash("token-expired")
+            )
+            revoked = await repository.get_active_session_by_token_hash(
+                SessionTokenHash("token-revoked")
+            )
 
             assert active is not None
             assert active.token_hash == "token-active"
@@ -185,7 +191,9 @@ def test_revoke_session_by_token_hash_marks_session_as_revoked(
 
             revoked_at = datetime.now(timezone.utc)
             repository = SessionRepository(session)
-            await repository.revoke_session_by_token_hash("token-hash-1", revoked_at)
+            await repository.revoke_session_by_token_hash(
+                SessionTokenHash("token-hash-1"), revoked_at
+            )
             await session.commit()
 
         async with db_session_factory() as session:

@@ -1,13 +1,21 @@
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 
-from app.domain import User
+from email_validator import EmailNotValidError, validate_email
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain import (
+    NewPassword,
+    RawSessionToken,
+    User,
+    normalize_email,
+)
 from app.repositories.password_reset_token_repository import (
     PasswordResetTokenRepositoryContract,
 )
 from app.repositories.user_repository import DuplicateUserEmailError, UserRepositoryContract
 from app.security.password_hasher import PasswordHasher
-from app.services.exceptions import InvalidCredentialsError, UserAlreadyExistsError
+from app.services.exceptions import InvalidCredentialsError, ServiceError, UserAlreadyExistsError
 from app.services.models import AuthResult
 from app.services.session_service import SessionServiceContract
 
@@ -17,6 +25,21 @@ _DUMMY_PASSWORD_HASH = (
 )
 
 
+class InvalidEmailError(ServiceError):
+    pass
+
+
+class InvalidDisplayNameError(ServiceError):
+    pass
+
+
+def _normalize_display_name(raw: str) -> str:
+    display_name = raw.strip()
+    if not display_name or len(display_name) > 128:
+        raise InvalidDisplayNameError()
+    return display_name
+
+
 class AuthServiceContract(ABC):
     @abstractmethod
     async def register(
@@ -24,7 +47,7 @@ class AuthServiceContract(ABC):
         *,
         email: str,
         display_name: str,
-        password: str,
+        password: NewPassword,
     ) -> AuthResult: ...
 
     @abstractmethod
@@ -36,19 +59,18 @@ class AuthServiceContract(ABC):
     ) -> AuthResult: ...
 
     @abstractmethod
-    async def logout(self, raw_session_token: str) -> None: ...
+    async def logout(self, raw_session_token: RawSessionToken) -> None: ...
 
     @abstractmethod
-    async def get_current_user(self, raw_session_token: str) -> User | None: ...
+    async def get_current_user(self, raw_session_token: RawSessionToken) -> User | None: ...
 
     @abstractmethod
     async def change_password(
         self,
         *,
-        user_id: int,
-        current_session_token: str,
+        current_session_token: RawSessionToken,
         current_password: str,
-        new_password: str,
+        new_password: NewPassword,
     ) -> None: ...
 
 
@@ -59,29 +81,39 @@ class AuthService(AuthServiceContract):
         session_service: SessionServiceContract,
         password_hasher: PasswordHasher,
         password_reset_token_repo: PasswordResetTokenRepositoryContract,
+        db_session: AsyncSession,
     ) -> None:
         self._user_repo = user_repo
         self._session_service = session_service
         self._password_hasher = password_hasher
         self._password_reset_token_repo = password_reset_token_repo
+        self._db_session = db_session
 
     async def register(
         self,
         *,
         email: str,
         display_name: str,
-        password: str,
+        password: NewPassword,
     ) -> AuthResult:
+        normalized_email = normalize_email(email)
+        try:
+            validate_email(normalized_email, check_deliverability=False)
+        except EmailNotValidError as error:
+            raise InvalidEmailError from error
+
+        normalized_display_name = _normalize_display_name(display_name)
         try:
             user = await self._user_repo.create_user(
-                email=email.strip().casefold(),
-                display_name=display_name,
+                email=normalized_email,
+                display_name=normalized_display_name,
                 password_hash=await self._password_hasher.hash(password),
             )
         except DuplicateUserEmailError as error:
             raise UserAlreadyExistsError() from error
 
         session_token = await self._session_service.create_for_user(user.id)
+        await self._db_session.commit()
         return AuthResult(user=user, session_token=session_token)
 
     async def login(
@@ -90,7 +122,7 @@ class AuthService(AuthServiceContract):
         email: str,
         password: str,
     ) -> AuthResult:
-        user = await self._user_repo.get_user_by_email(email.strip().casefold())
+        user = await self._user_repo.get_user_by_email(normalize_email(email))
 
         if user is None:
             await self._password_hasher.verify(_DUMMY_PASSWORD_HASH, password)
@@ -108,12 +140,14 @@ class AuthService(AuthServiceContract):
             raise InvalidCredentialsError()
 
         session_token = await self._session_service.create_for_user(user.id)
+        await self._db_session.commit()
         return AuthResult(user=user, session_token=session_token)
 
-    async def logout(self, raw_session_token: str) -> None:
+    async def logout(self, raw_session_token: RawSessionToken) -> None:
         await self._session_service.revoke_by_token(raw_session_token)
+        await self._db_session.commit()
 
-    async def get_current_user(self, raw_session_token: str) -> User | None:
+    async def get_current_user(self, raw_session_token: RawSessionToken) -> User | None:
         user_id = await self._session_service.get_active_user_id(raw_session_token)
 
         if user_id is None:
@@ -125,11 +159,14 @@ class AuthService(AuthServiceContract):
     async def change_password(
         self,
         *,
-        user_id: int,
-        current_session_token: str,
+        current_session_token: RawSessionToken,
         current_password: str,
-        new_password: str,
+        new_password: NewPassword,
     ) -> None:
+        user_id = await self._session_service.get_active_user_id(current_session_token)
+        if user_id is None:
+            raise InvalidCredentialsError()
+
         user = await self._user_repo.get_user_by_id_for_update(user_id)
         if user is None or not user.is_active:
             raise InvalidCredentialsError()
@@ -144,3 +181,4 @@ class AuthService(AuthServiceContract):
             datetime.now(timezone.utc),
         )
         await self._session_service.revoke_other_sessions(user.id, current_session_token)
+        await self._db_session.commit()

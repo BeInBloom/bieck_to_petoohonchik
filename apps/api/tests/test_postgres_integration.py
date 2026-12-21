@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain import Ad, Category, Session, User, UserRole
+from app.domain import Ad, AdImage, Category, PasswordResetToken, Session, User, UserRole
 from app.services.session_service import SessionService
 
 
@@ -101,6 +101,112 @@ async def test_database_rejects_negative_price(
     orig = exc_info.value.orig
     assert isinstance(orig, PsycopgError)
     assert orig.diag.constraint_name == "ck_ad_price_minor_nonnegative"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("position", "size_bytes", "storage_key", "sqlstate", "constraint_name"),
+    [
+        (0, 100, "second.png", "23505", "uq_ad_image_ad_id_position"),
+        (-1, 100, "second.png", "23514", "ck_ad_image_position_nonnegative"),
+        (1, 0, "second.png", "23514", "ck_ad_image_size_positive"),
+        (1, -1, "second.png", "23514", "ck_ad_image_size_positive"),
+        (1, 100, "first.png", "23505", "ad_image_storage_key_key"),
+    ],
+)
+async def test_database_enforces_ad_image_constraints(
+    db_session_factory: async_sessionmaker[AsyncSession],
+    position: int,
+    size_bytes: int,
+    storage_key: str,
+    sqlstate: str,
+    constraint_name: str,
+) -> None:
+    async with db_session_factory.begin() as session:
+        owner = User(
+            email="owner@example.com",
+            display_name="Owner",
+            password_hash="hashed-password",
+        )
+        category = Category(name="Dogs", slug="dogs")
+        session.add_all([owner, category])
+        await session.flush()
+        ad = Ad(
+            title="Puppy",
+            description="Healthy puppy",
+            contacts="@owner",
+            price_minor=100,
+            category_id=category.id,
+            owner_id=owner.id,
+        )
+        session.add(ad)
+        await session.flush()
+        session.add(
+            AdImage(
+                ad_id=ad.id,
+                storage_key="first.png",
+                original_filename="first.png",
+                content_type="image/png",
+                size_bytes=100,
+                position=0,
+            )
+        )
+        ad_id = ad.id
+
+    async with db_session_factory() as session:
+        session.add(
+            AdImage(
+                ad_id=ad_id,
+                storage_key=storage_key,
+                original_filename="second.png",
+                content_type="image/png",
+                size_bytes=size_bytes,
+                position=position,
+            )
+        )
+        with pytest.raises(IntegrityError) as exc_info:
+            await session.commit()
+
+    orig = exc_info.value.orig
+    assert isinstance(orig, PsycopgError)
+    assert orig.sqlstate == sqlstate
+    assert orig.diag.constraint_name == constraint_name
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("token_model", "constraint_name"),
+    [
+        (Session, "ix_session_token_hash"),
+        (PasswordResetToken, "ix_password_reset_token_token_hash"),
+    ],
+)
+async def test_database_rejects_duplicate_token_hashes(
+    db_session_factory: async_sessionmaker[AsyncSession],
+    token_model: type[Session] | type[PasswordResetToken],
+    constraint_name: str,
+) -> None:
+    expires_at = datetime.now(timezone.utc) + timedelta(days=1)
+    async with db_session_factory.begin() as session:
+        user = User(
+            email="user@example.com",
+            display_name="User",
+            password_hash="hashed-password",
+        )
+        session.add(user)
+        await session.flush()
+        session.add(token_model(user_id=user.id, token_hash="duplicate", expires_at=expires_at))
+        user_id = user.id
+
+    async with db_session_factory() as session:
+        session.add(token_model(user_id=user_id, token_hash="duplicate", expires_at=expires_at))
+        with pytest.raises(IntegrityError) as exc_info:
+            await session.flush()
+
+    orig = exc_info.value.orig
+    assert isinstance(orig, PsycopgError)
+    assert orig.sqlstate == "23505"
+    assert orig.diag.constraint_name == constraint_name
 
 
 @pytest.mark.asyncio

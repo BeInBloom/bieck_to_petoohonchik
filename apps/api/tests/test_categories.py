@@ -1,8 +1,9 @@
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 from litestar.testing import TestClient
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.domain import Category, User, UserRole
@@ -153,6 +154,7 @@ def test_staff_endpoints_return_403_for_regular_users(
     response = client.request(method, path, json=payload)
 
     assert response.status_code == 403
+    assert response.json()["detail"] == "staff access required"
 
 
 def test_staff_creates_root_and_child_categories(
@@ -167,6 +169,34 @@ def test_staff_creates_root_and_child_categories(
     assert root == {"id": 1, "name": "Animals", "slug": "animals", "parent_id": None}
     assert child == {"id": 2, "name": "Dogs", "slug": "dogs", "parent_id": 1}
     assert client.get("/categories/dogs").status_code == 200
+
+
+def test_create_category_commit_failure_returns_500_and_rolls_back(
+    client: TestClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _make_staff(client, db_session_factory)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            AsyncSession,
+            "commit",
+            AsyncMock(side_effect=RuntimeError("commit failed")),
+        )
+        response = client.post(
+            "/categories",
+            json={"name": "Dogs", "slug": "dogs"},
+        )
+
+    assert response.status_code == 500
+
+    async def check_rollback() -> None:
+        async with db_session_factory() as session:
+            category = await session.scalar(select(Category).where(Category.slug == "dogs"))
+            assert category is None
+
+    asyncio.run(check_rollback())
 
 
 def test_create_category_returns_409_for_duplicate_slug(
@@ -412,3 +442,28 @@ def test_category_slug_validation_applies_to_creation_and_editing(client, db_ses
         assert client.put("/categories/new", json=payload).status_code == 400
     valid = {"name": "Dogs", "slug": "abc-123"}
     assert client.put("/categories/new", json=valid).status_code == 200
+
+
+def test_category_name_is_stripped_at_http_and_service_boundaries(
+    client: TestClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    _make_staff(client, db_session_factory)
+
+    category = _create_category(client, name="  Dogs  ")
+
+    assert category["name"] == "Dogs"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "a" * 129])
+def test_category_name_validation_applies_to_creation_and_editing(
+    client: TestClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+    name: str,
+) -> None:
+    _make_staff(client, db_session_factory)
+    _create_category(client)
+
+    payload = {"name": name, "slug": "dogs"}
+    assert client.post("/categories", json=payload).status_code == 400
+    assert client.put("/categories/dogs", json=payload).status_code == 400

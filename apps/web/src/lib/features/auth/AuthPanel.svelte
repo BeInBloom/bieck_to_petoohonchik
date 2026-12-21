@@ -1,4 +1,5 @@
 <script lang="ts">
+	import companions from '$lib/assets/companions.svg';
 	import type { Snippet } from 'svelte';
 	import PageContainer from '$lib/ui/layout/PageContainer.svelte';
 
@@ -19,6 +20,7 @@
 
 <PageContainer narrow={true}>
 	<section class="auth-page">
+		<img class="companions" src={companions} alt="" width="530" height="264" />
 		<div class="auth-panel">
 			<header class="auth-panel__header">
 				<p class="auth-panel__eyebrow">{eyebrow}</p>
@@ -39,17 +41,22 @@
 
 <style>
 	.auth-page {
-		padding: 2rem 0 4rem;
+		padding-bottom: 2rem;
+	}
+	.companions {
+		position: relative;
+		width: 12rem;
+		margin: 0 auto -0.6rem;
 	}
 
 	.auth-panel {
 		display: grid;
 		gap: 1.5rem;
-		padding: 1.5rem;
+		padding: clamp(1rem, 4vw, 2rem);
 		border: 1px solid var(--border);
-		border-radius: var(--radius);
+		border-radius: 24px;
 		background: var(--surface);
-		box-shadow: var(--shadow-sm);
+		box-shadow: var(--shadow-md);
 	}
 
 	.auth-panel__header {
@@ -71,8 +78,8 @@
 	}
 
 	.auth-panel__title {
-		font-size: clamp(1.75rem, 4vw, 2.25rem);
-		line-height: 1.1;
+		font-size: clamp(1.3rem, 4vw, 1.8rem);
+		line-height: 1.25;
 	}
 
 	.auth-panel__description,
@@ -95,13 +102,10 @@
 		text-underline-offset: 0.2em;
 	}
 
-	@media (min-width: 640px) {
-		.auth-page {
-			padding-top: 3rem;
-		}
-
-		.auth-panel {
-			padding: 2rem;
+	@media (max-height: 700px) {
+		.companions {
+			width: 8rem;
+			margin-bottom: -0.4rem;
 		}
 	}
 </style>

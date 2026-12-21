@@ -4,7 +4,7 @@ from litestar.exceptions import NotAuthorizedException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.domain import User
+from app.domain import Actor, RawSessionToken, User
 from app.repositories.ad_repository import AdRepository, AdRepositoryContract
 from app.repositories.category_repository import CategoryRepository, CategoryRepositoryContract
 from app.repositories.comment_repository import CommentRepository, CommentRepositoryContract
@@ -40,8 +40,9 @@ async def provide_category_repository(
 
 async def provide_category_service(
     category_repository: CategoryRepositoryContract,
+    db_session: AsyncSession,
 ) -> CategoryServiceContract:
-    return CategoryService(category_repository)
+    return CategoryService(category_repository, db_session)
 
 
 def get_category_dependencies() -> dict[str, Provide]:
@@ -63,8 +64,9 @@ async def provide_ad_service(
     ad_repository: AdRepositoryContract,
     category_repository: CategoryRepositoryContract,
     ad_image_storage: AdImageStorage,
+    db_session: AsyncSession,
 ) -> AdServiceContract:
-    return AdService(ad_repository, category_repository, ad_image_storage)
+    return AdService(ad_repository, category_repository, ad_image_storage, db_session)
 
 
 def get_ad_dependencies() -> dict[str, Provide]:
@@ -82,8 +84,9 @@ async def provide_comment_repository(db_session: AsyncSession) -> CommentReposit
 async def provide_comment_service(
     comment_repository: CommentRepositoryContract,
     ad_repository: AdRepositoryContract,
+    db_session: AsyncSession,
 ) -> CommentServiceContract:
-    return CommentService(comment_repository, ad_repository)
+    return CommentService(comment_repository, ad_repository, db_session)
 
 
 def get_comment_dependencies() -> dict[str, Provide]:
@@ -143,12 +146,14 @@ async def provide_password_reset_service(
     session_service: SessionServiceContract,
     password_hasher: PasswordHasher,
     password_reset_token_hasher: PasswordResetTokenHasher,
+    db_session: AsyncSession,
 ) -> PasswordResetServiceContract:
     return PasswordResetService(
         user_repository,
         password_reset_token_repository,
         session_service,
         password_hasher,
+        db_session,
         password_reset_token_hasher,
     )
 
@@ -158,12 +163,14 @@ async def provide_auth_service(
     session_service: SessionServiceContract,
     password_hasher: PasswordHasher,
     password_reset_token_repository: PasswordResetTokenRepositoryContract,
+    db_session: AsyncSession,
 ) -> AuthServiceContract:
     return AuthService(
         user_repository,
         session_service,
         password_hasher,
         password_reset_token_repository,
+        db_session,
     )
 
 
@@ -176,7 +183,7 @@ async def provide_current_user(
     if not session_token:
         return None
 
-    return await auth_service.get_current_user(session_token)
+    return await auth_service.get_current_user(RawSessionToken(session_token))
 
 
 async def provide_required_current_user(current_user: User | None) -> User:
@@ -184,6 +191,16 @@ async def provide_required_current_user(current_user: User | None) -> User:
         raise NotAuthorizedException("not authenticated")
 
     return current_user
+
+
+def provide_current_actor(current_user: User | None) -> Actor | None:
+    return Actor.from_user(current_user) if current_user is not None else None
+
+
+def provide_required_actor(current_actor: Actor | None) -> Actor:
+    if current_actor is None:
+        raise NotAuthorizedException("not authenticated")
+    return current_actor
 
 
 def get_auth_dependencies() -> dict[str, Provide]:
@@ -199,4 +216,6 @@ def get_auth_dependencies() -> dict[str, Provide]:
         "auth_service": Provide(provide_auth_service),
         "current_user": Provide(provide_current_user),
         "required_current_user": Provide(provide_required_current_user),
+        "current_actor": Provide(provide_current_actor, sync_to_thread=False),
+        "required_actor": Provide(provide_required_actor, sync_to_thread=False),
     }

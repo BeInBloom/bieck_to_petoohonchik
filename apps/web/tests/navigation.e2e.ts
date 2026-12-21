@@ -37,3 +37,17 @@ test.describe('native mobile navigation', () => {
 		await expect(page).toHaveURL('/login');
 	});
 });
+
+test('поиск с главной и публикация доступны гостю на узком экране', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 760 });
+	await page.goto('/');
+	const query = 'переноска';
+	await page.getByLabel('Поиск по объявлениям').fill(query);
+	await page.getByRole('button', { name: 'Найти' }).click();
+	await expect(page).toHaveURL('/ads?search=' + encodeURIComponent(query));
+	await expect(page.getByLabel('Поиск по объявлениям')).toHaveValue(query);
+	await page.locator('summary').click();
+	await expect(page.getByRole('link', { name: 'Все категории' })).toBeVisible();
+	await page.locator('.app-header').getByRole('link', { name: 'Подать объявление' }).click();
+	await expect(page).toHaveURL('/login?next=%2Fads%2Fnew');
+});

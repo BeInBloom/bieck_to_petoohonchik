@@ -4,6 +4,7 @@ import type { Ad } from '$lib/api/ads';
 import type { Comment } from '$lib/api/comments';
 import { catalogBackHref, catalogBackQuery } from '$lib/features/catalog/catalog-query';
 import { presentAd } from '$lib/features/catalog/present-ad';
+import { validateComment } from '$lib/features/comments/validation';
 import { createServerApi } from '$lib/server/api';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -49,13 +50,12 @@ export const actions = {
 	comment: async ({ request, fetch, cookies, params }) => {
 		const form = await request.formData();
 		const content = typeof form.get('content') === 'string' ? String(form.get('content')) : '';
-		if (!content.trim()) {
-			return fail(400, { content, commentError: 'Введите текст комментария.' });
-		}
+		const validation = validateComment(content);
+		if (validation.error) return fail(400, { content, commentError: validation.error });
 
 		const api = createServerApi({ fetch, session: cookies.get('session') });
 		try {
-			await api.comments.create(Number(params.id), { content: content.trim() });
+			await api.comments.create(Number(params.id), { content: validation.content });
 			return { commentSuccess: true };
 		} catch (cause) {
 			const commentError = commentErrorMessage(cause);

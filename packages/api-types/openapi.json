@@ -245,17 +245,6 @@
           "price_minor": {
             "type": "integer"
           },
-          "published_at": {
-            "oneOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "title": {
             "type": "string"
           },
@@ -464,6 +453,7 @@
       "CommentCreate": {
         "properties": {
           "content": {
+            "maxLength": 5000,
             "minLength": 1,
             "type": "string"
           }

@@ -12,7 +12,7 @@
 </script>
 
 <svelte:head>
-	<title>Комментарии — модерация — Litestar</title>
+	<title>Комментарии — модерация — Pets Board</title>
 </svelte:head>
 
 <section class="comments-page" aria-labelledby="comments-title">

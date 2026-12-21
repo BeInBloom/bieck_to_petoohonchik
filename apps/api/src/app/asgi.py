@@ -12,9 +12,10 @@ from litestar.exceptions import HTTPException
 from litestar.logging import LoggingConfig
 from litestar.middleware.logging import LoggingMiddlewareConfig
 from litestar.types import ControllerRouterHandler, Middleware, Scope
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.db.engine import RequestSession, create_database_engine
+from app.db.engine import create_database_engine
 from app.http.ad_upload_limit import AdImageRequestBodyLimitMiddleware
 from app.http.controllers import (
     AdsController,
@@ -30,10 +31,16 @@ from app.http.providers import (
     get_category_dependencies,
     get_comment_dependencies,
 )
+from app.http.service_exception_mapper import handle_service_error, service_exception_mapper
+from app.services.exceptions import ServiceError
 
 
 async def log_server_error(exc: Exception, scope: Scope) -> None:
-    if isinstance(exc, HTTPException) and exc.status_code < 500:
+    if isinstance(exc, ServiceError):
+        http_error = service_exception_mapper.to_http_exception(exc)
+        if http_error is not None and http_error.status_code < 500:
+            return
+    elif isinstance(exc, HTTPException) and exc.status_code < 500:
         return
 
     # Never format exception messages, SQL parameters, source lines or locals.
@@ -84,11 +91,10 @@ def get_handlers() -> list[ControllerRouterHandler]:
 def create_app(settings: Settings | None = None) -> Litestar:
     settings = settings or Settings()
 
-    session_config = AsyncSessionConfig(expire_on_commit=False, class_=RequestSession)
+    session_config = AsyncSessionConfig(expire_on_commit=False, class_=AsyncSession)
     alchemy_config = SQLAlchemyAsyncConfig(
         engine_instance=create_database_engine(settings.database_url),
         session_config=session_config,
-        before_send_handler="autocommit",
         create_all=False,
         engine_dependency_key="db_engine",
         engine_app_state_key="db_engine",
@@ -108,6 +114,7 @@ def create_app(settings: Settings | None = None) -> Litestar:
             "settings": Provide(lambda: settings, sync_to_thread=False),
         },
         after_exception=[log_server_error],
+        exception_handlers={ServiceError: handle_service_error},
         middleware=[log_middleware, AdImageRequestBodyLimitMiddleware],
     )
 

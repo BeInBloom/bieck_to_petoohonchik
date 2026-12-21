@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain import User
+from app.domain import RawSessionToken, User
 from app.repositories.session_repository import SessionRepository
 from app.security.session_token_hasher import SessionTokenHasher
 from app.services.session_service import SessionService
@@ -85,7 +85,7 @@ def test_get_active_session_returns_none_for_expired_session(
             repository = SessionRepository(session)
             hasher = SessionTokenHasher()
             service = SessionService(repository, hasher)
-            raw_token = "raw-token"
+            raw_token = RawSessionToken("raw-token")
 
             await repository.create_session(
                 user_id=user.id,
@@ -121,7 +121,7 @@ def test_get_active_session_returns_none_for_revoked_session(
             repository = SessionRepository(session)
             hasher = SessionTokenHasher()
             service = SessionService(repository, hasher)
-            raw_token = "raw-token"
+            raw_token = RawSessionToken("raw-token")
             created = await repository.create_session(
                 user_id=user.id,
                 token_hash=hasher.hash(raw_token),

@@ -35,8 +35,9 @@
 		border-radius: var(--radius);
 		font: inherit;
 		font-size: 0.95rem;
-		font-weight: 600;
-		line-height: 1;
+		font-weight: 750;
+		line-height: 1.25;
+		overflow-wrap: anywhere;
 		cursor: pointer;
 		transition:
 			background-color 120ms ease,

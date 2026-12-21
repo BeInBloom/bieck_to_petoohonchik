@@ -1,42 +1,11 @@
 import asyncio
-from collections.abc import Generator
 from datetime import datetime, timezone
-from pathlib import Path
 
-import pytest
-from alembic import command
-from alembic.config import Config
-from scripts.test_database import temporary_database
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.config import Settings
-from app.db.engine import create_database_engine
 from app.domain.comment import Comment
 from app.repositories.comment_repository import CommentRepository
-
-
-@pytest.fixture()
-def test_settings(monkeypatch: pytest.MonkeyPatch) -> Generator[Settings, None, None]:
-    with temporary_database() as database_url:
-        monkeypatch.setenv("APP_DATABASE_URL", database_url)
-        yield Settings()
-
-
-@pytest.fixture()
-def db_session_factory(
-    test_settings: Settings,
-) -> Generator[async_sessionmaker[AsyncSession], None, None]:
-    alembic_ini_path = Path(__file__).resolve().parents[1] / "alembic.ini"
-    alembic_config = Config(str(alembic_ini_path))
-    command.upgrade(alembic_config, "head")
-
-    engine = create_database_engine(test_settings.database_url)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        yield session_factory
-    finally:
-        asyncio.run(engine.dispose())
 
 
 def _seed_comments(db_session_factory: async_sessionmaker[AsyncSession]) -> None:

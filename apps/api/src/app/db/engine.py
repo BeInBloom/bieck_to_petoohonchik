@@ -1,15 +1,9 @@
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 
 def create_database_engine(database_url: str) -> AsyncEngine:
-    return create_async_engine(database_url, hide_parameters=True)
-
-
-class RequestSession(AsyncSession):
-    async def commit(self) -> None:
-        # A failed before-send commit aborts the response before normal session cleanup.
-        try:
-            await super().commit()
-        except Exception:
-            await self.rollback()
-            raise
+    url = make_url(database_url)
+    if url.get_backend_name() != "postgresql" or url.get_driver_name() != "psycopg":
+        raise ValueError("database_url must use PostgreSQL with the psycopg driver")
+    return create_async_engine(url, hide_parameters=True)

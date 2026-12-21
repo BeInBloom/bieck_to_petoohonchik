@@ -112,7 +112,9 @@
 	}
 
 	.category-list__link {
-		display: block;
+		display: flex;
+		align-items: center;
+		min-height: 44px;
 		padding: 0.5rem 0.65rem;
 		border-radius: calc(var(--radius) - 2px);
 		color: var(--text-muted);
@@ -127,7 +129,7 @@
 	}
 
 	.category-list__link[aria-current='page'] {
-		background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+		background: var(--lavender);
 		color: var(--primary-hover);
 		font-weight: 700;
 	}

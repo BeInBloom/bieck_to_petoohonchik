@@ -1,23 +1,15 @@
 <script lang="ts">
 	type Props = {
 		categoryName?: string | null;
-		publishedAt?: string | Date | null;
 		createdAt?: string | Date | null;
 		status?: 'active' | 'hidden' | 'deleted';
 		statusLabel?: string;
 		locale?: string;
 	};
 
-	let {
-		categoryName,
-		publishedAt,
-		createdAt,
-		status,
-		statusLabel,
-		locale = 'ru-RU'
-	}: Props = $props();
+	let { categoryName, createdAt, status, statusLabel, locale = 'ru-RU' }: Props = $props();
 
-	const sourceDate = $derived(publishedAt ?? createdAt ?? null);
+	const sourceDate = $derived(createdAt ?? null);
 	const parsedDate = $derived(sourceDate ? new Date(sourceDate) : null);
 	const validDate = $derived(parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : null);
 	const defaultStatusLabel = $derived(

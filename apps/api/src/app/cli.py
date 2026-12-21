@@ -9,7 +9,9 @@ from app.asgi import app
 
 async def run() -> None:
     server = Server(app, interface=Interfaces.ASGI)
-    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, server.stop)
+    loop = asyncio.get_running_loop()
+    for stop_signal in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(stop_signal, server.stop)
     await server.serve()
 
 

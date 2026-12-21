@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timezone
+from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
@@ -15,8 +16,15 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+from app.domain.actor import Actor
 from app.domain.category import Category
 from app.domain.user import User, UserRole
+
+
+class AdLifecycle(StrEnum):
+    ACTIVE = "active"
+    HIDDEN = "hidden"
+    DELETED = "deleted"
 
 
 class Ad(Base):
@@ -47,7 +55,6 @@ class Ad(Base):
         onupdate=func.now(),
     )
 
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -77,13 +84,47 @@ class Ad(Base):
         ),
     )
 
-    def can_manage(self, viewer: User | None) -> bool:
-        return viewer is not None and (self.owner_id == viewer.id or viewer.role == UserRole.STAFF)
-
-    def is_visible_to(self, viewer: User | None) -> bool:
+    @property
+    def lifecycle(self) -> AdLifecycle:
         if self.deleted_at is not None:
+            return AdLifecycle.DELETED
+        if self.hidden_at is not None:
+            return AdLifecycle.HIDDEN
+        return AdLifecycle.ACTIVE
+
+    def hide(self) -> None:
+        self.hidden_at = datetime.now(timezone.utc)
+
+    def unhide(self) -> None:
+        self.hidden_at = None
+
+    def delete(self) -> None:
+        self.deleted_at = datetime.now(timezone.utc)
+
+    def can_manage(self, viewer: Actor | None) -> bool:
+        return (
+            self.lifecycle is not AdLifecycle.DELETED
+            and viewer is not None
+            and (self.owner_id == viewer.user_id or viewer.role == UserRole.STAFF)
+        )
+
+    def is_visible_to(self, viewer: Actor | None) -> bool:
+        if self.lifecycle is AdLifecycle.DELETED:
             return viewer is not None and viewer.role == UserRole.STAFF
-        return self.hidden_at is None or self.can_manage(viewer)
+        return self.lifecycle is AdLifecycle.ACTIVE or self.can_manage(viewer)
+
+    def can_moderate(self, viewer: Actor | None) -> bool:
+        return (
+            self.lifecycle is not AdLifecycle.DELETED
+            and viewer is not None
+            and viewer.role == UserRole.STAFF
+        )
+
+    def can_view_comments(self, viewer: Actor | None) -> bool:
+        return self.lifecycle is not AdLifecycle.DELETED and self.is_visible_to(viewer)
+
+    def can_comment(self, viewer: Actor | None) -> bool:
+        return viewer is not None and self.lifecycle is AdLifecycle.ACTIVE
 
 
 class AdImage(Base):

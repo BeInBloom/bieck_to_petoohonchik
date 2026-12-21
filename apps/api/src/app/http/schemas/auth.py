@@ -23,7 +23,7 @@ class UserRead(BaseModel):
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    display_name: str = Field(min_length=1, max_length=128)
+    display_name: str = Field(min_length=1, max_length=128, pattern=r".*\S.*")
     password: str = Field(min_length=8, max_length=256)
 
 

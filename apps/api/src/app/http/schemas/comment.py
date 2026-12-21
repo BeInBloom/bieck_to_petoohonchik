@@ -3,6 +3,8 @@ from typing import Iterable, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.services.comment_service import MAX_COMMENT_CONTENT_LENGTH
+
 MAX_INT64 = 2**63 - 1
 
 
@@ -38,7 +40,7 @@ class StaffCommentRead(CommentRead):
 class CommentCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=MAX_COMMENT_CONTENT_LENGTH)
 
 
 class CommentCreated(BaseModel):

@@ -8,7 +8,7 @@
 </script>
 
 <svelte:head>
-	<title>Новая категория — модерация — Litestar</title>
+	<title>Новая категория — модерация — Pets Board</title>
 </svelte:head>
 
 <section class="form-page" aria-labelledby="new-category-title">

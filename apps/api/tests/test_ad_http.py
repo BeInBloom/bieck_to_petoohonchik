@@ -8,17 +8,22 @@ from litestar.di import Provide
 from litestar.testing import TestClient
 from PIL import Image
 
-from app.domain import User, UserRole
+from app.domain import Actor, UserRole
 from app.http.ad_upload_limit import MAX_AD_REQUEST_BODY_SIZE, AdImageRequestBodyLimitMiddleware
 from app.http.controllers.ad import AdsController
+from app.http.schemas.ad import MAX_INT64
+from app.http.service_exception_mapper import handle_service_error
 from app.services.ad_exceptions import AdPermissionDeniedError, InvalidAdImageError
 from app.services.ad_service import AdServiceContract
+from app.services.exceptions import ServiceError
 from app.services.models import (
+    AdChanges,
     AdImageContent,
     AdImageSnapshot,
     AdSnapshot,
     AdsPage,
     AdView,
+    CreateAdCommand,
 )
 
 
@@ -31,21 +36,14 @@ def make_png_content() -> bytes:
 PNG_CONTENT = make_png_content()
 
 
-def make_user(*, id: int = 23, role: UserRole = UserRole.USER) -> User:
-    return User(
-        id=id,
-        email="user@example.com",
-        display_name="User",
-        password_hash="hash",
-        role=role,
-    )
+def make_actor(*, id: int = 23, role: UserRole = UserRole.USER) -> Actor:
+    return Actor(user_id=id, role=role)
 
 
 def make_view(*, with_image: bool = False) -> AdView:
     now = datetime.now(timezone.utc)
-    images = []
-    if with_image:
-        images.append(
+    images = (
+        (
             AdImageSnapshot(
                 id=41,
                 ad_id=17,
@@ -53,8 +51,11 @@ def make_view(*, with_image: bool = False) -> AdView:
                 content_type="image/png",
                 size_bytes=len(PNG_CONTENT),
                 position=0,
-            )
+            ),
         )
+        if with_image
+        else ()
+    )
     ad = AdSnapshot(
         id=17,
         title="Puppy",
@@ -65,7 +66,6 @@ def make_view(*, with_image: bool = False) -> AdView:
         owner_id=23,
         created_at=now,
         updated_at=now,
-        published_at=None,
         hidden_at=None,
         deleted_at=None,
         images=images,
@@ -73,16 +73,17 @@ def make_view(*, with_image: bool = False) -> AdView:
     return AdView(ad=ad, is_owner=True, can_edit=True, can_delete=True)
 
 
-def make_client(service: AsyncMock, user: User | None = None) -> TestClient:
-    current_user = user or make_user()
+def make_client(service: AsyncMock, actor: Actor | None = None) -> TestClient:
+    current_actor = actor or make_actor()
     app = Litestar(
         route_handlers=[AdsController],
         dependencies={
             "ad_service": Provide(lambda: service, sync_to_thread=False),
-            "current_user": Provide(lambda: current_user, sync_to_thread=False),
-            "required_current_user": Provide(lambda: current_user, sync_to_thread=False),
+            "current_actor": Provide(lambda: current_actor, sync_to_thread=False),
+            "required_actor": Provide(lambda: current_actor, sync_to_thread=False),
         },
         middleware=[AdImageRequestBodyLimitMiddleware],
+        exception_handlers={ServiceError: handle_service_error},
     )
     return TestClient(app)
 
@@ -118,7 +119,7 @@ def test_list_ads_passes_filters_and_returns_contacts_images_and_permissions(
     ]
     call = ad_service.list_ads.await_args
     assert call.args == (10, 0)
-    assert call.kwargs["viewer"].id == 23
+    assert call.kwargs["viewer"].user_id == 23
     assert call.kwargs["search"] == "puppy"
     assert call.kwargs["category_id"] == 5
 
@@ -131,8 +132,48 @@ def test_list_own_ads_uses_authenticated_owner(ad_service: AsyncMock) -> None:
 
     assert response.status_code == 200
     owner = ad_service.list_own_ads.await_args.args[2]
-    assert owner.id == 23
+    assert owner.user_id == 23
     ad_service.list_own_ads.assert_awaited_once_with(20, 0, owner)
+
+
+@pytest.mark.parametrize("path", ["/ads", "/ads/mine"])
+@pytest.mark.parametrize(
+    ("query", "expected_status"),
+    [
+        ("limit=0", 400),
+        ("limit=1", 200),
+        ("limit=100", 200),
+        ("limit=101", 400),
+        ("offset=-1", 400),
+        ("offset=0", 200),
+        (f"offset={MAX_INT64}", 200),
+        (f"offset={MAX_INT64 + 1}", 400),
+    ],
+)
+def test_pagination_boundaries(
+    ad_service: AsyncMock,
+    path: str,
+    query: str,
+    expected_status: int,
+) -> None:
+    async def page(limit: int, offset: int, *args, **kwargs) -> AdsPage:
+        return AdsPage(items=[], total=0, limit=limit, offset=offset)
+
+    ad_service.list_ads.side_effect = page
+    ad_service.list_own_ads.side_effect = page
+
+    with make_client(ad_service) as client:
+        response = client.get(f"{path}?{query}")
+
+    assert response.status_code == expected_status
+    service_method = ad_service.list_own_ads if path == "/ads/mine" else ad_service.list_ads
+    if expected_status == 200:
+        values = {key: int(value) for key, value in [query.split("=")]}
+        assert response.json()["limit"] == values.get("limit", 20)
+        assert response.json()["offset"] == values.get("offset", 0)
+        service_method.assert_awaited_once()
+    else:
+        service_method.assert_not_awaited()
 
 
 def test_get_ad_returns_404_for_hidden_or_deleted_ad(ad_service: AsyncMock) -> None:
@@ -160,8 +201,14 @@ def test_create_ad_requires_and_passes_contacts(ad_service: AsyncMock) -> None:
     assert missing_contacts.status_code == 400
     assert response.status_code == 201
     assert response.json() == {"status": "ok", "id": 17}
-    assert ad_service.create_ad.await_args.kwargs["contacts"] == "@owner"
-    assert ad_service.create_ad.await_args.kwargs["owner_id"] == 23
+    assert ad_service.create_ad.await_args.args[0] == CreateAdCommand(
+        title="Puppy",
+        description="Healthy puppy",
+        contacts="@owner",
+        price_minor=150_000,
+        category_id=5,
+    )
+    assert ad_service.create_ad.await_args.kwargs["actor"].user_id == 23
 
 
 def test_patch_ad_updates_only_supplied_fields(ad_service: AsyncMock) -> None:
@@ -177,12 +224,35 @@ def test_patch_ad_updates_only_supplied_fields(ad_service: AsyncMock) -> None:
     assert changes.contacts is None
 
 
-def test_patch_ad_rejects_explicit_null(ad_service: AsyncMock) -> None:
+def test_patch_ad_treats_all_omitted_fields_as_unchanged(ad_service: AsyncMock) -> None:
+    ad_service.update_ad.return_value = make_view()
+
     with make_client(ad_service) as client:
-        response = client.patch("/ads/17", json={"contacts": None})
+        response = client.patch("/ads/17", json={})
+
+    assert response.status_code == 200
+    assert ad_service.update_ad.await_args.args[2] == AdChanges()
+
+
+@pytest.mark.parametrize(
+    "field", ["title", "description", "contacts", "price_minor", "category_id"]
+)
+def test_patch_ad_rejects_explicit_null(ad_service: AsyncMock, field: str) -> None:
+    with make_client(ad_service) as client:
+        response = client.patch("/ads/17", json={field: None})
 
     assert response.status_code == 400
     ad_service.update_ad.assert_not_awaited()
+
+
+def test_patch_ad_accepts_zero_price(ad_service: AsyncMock) -> None:
+    ad_service.update_ad.return_value = make_view()
+
+    with make_client(ad_service) as client:
+        response = client.patch("/ads/17", json={"price_minor": 0})
+
+    assert response.status_code == 200
+    assert ad_service.update_ad.await_args.args[2] == AdChanges(price_minor=0)
 
 
 def test_permission_error_is_http_403(ad_service: AsyncMock) -> None:
@@ -205,7 +275,7 @@ def test_delete_ad_returns_204(ad_service: AsyncMock) -> None:
 
 def test_staff_hide_and_unhide_endpoints(ad_service: AsyncMock) -> None:
     ad_service.set_ad_hidden.return_value = make_view()
-    staff = make_user(id=99, role=UserRole.STAFF)
+    staff = make_actor(id=99, role=UserRole.STAFF)
 
     with make_client(ad_service, staff) as client:
         hidden = client.post("/ads/17/hide")

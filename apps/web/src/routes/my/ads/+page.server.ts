@@ -24,7 +24,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
 				description: ad.description,
 				price_minor: ad.price_minor,
 				created_at: ad.created_at,
-				published_at: ad.published_at,
+
 				status: ad.hidden_at ? ('hidden' as const) : ('active' as const),
 				images: adImageViews(api, ad),
 				can_edit: ad.can_edit,

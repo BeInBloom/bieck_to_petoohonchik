@@ -97,8 +97,8 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.35rem;
-		min-width: 2.5rem;
-		min-height: 2.5rem;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
 		padding: 0.45rem 0.65rem;
 		border: 1px solid transparent;
 		border-radius: calc(var(--radius) - 2px);

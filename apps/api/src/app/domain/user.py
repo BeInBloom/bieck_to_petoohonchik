@@ -17,6 +17,10 @@ class UserRole(StrEnum):
     STAFF = "staff"
 
 
+def _user_role_values(roles: type[UserRole]) -> list[str]:
+    return [role.value for role in roles]
+
+
 class User(Base):
     __tablename__ = "user"
 
@@ -40,7 +44,7 @@ class User(Base):
         Enum(
             UserRole,
             name="user_role",
-            values_callable=lambda roles: [role.value for role in roles],
+            values_callable=_user_role_values,
         ),
         nullable=False,
         default=UserRole.USER,

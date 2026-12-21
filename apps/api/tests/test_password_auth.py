@@ -6,10 +6,11 @@ from litestar.di import Provide
 from litestar.testing import TestClient
 
 from app.config import Settings
-from app.domain import User
+from app.domain import NewPassword, RawPasswordResetToken, RawSessionToken, User
 from app.http.controllers.auth import AuthController
+from app.http.service_exception_mapper import handle_service_error
 from app.services.auth_service import AuthServiceContract
-from app.services.exceptions import InvalidCredentialsError
+from app.services.exceptions import InvalidCredentialsError, ServiceError
 from app.services.password_reset_service import (
     InvalidPasswordResetTokenError,
     PasswordResetServiceContract,
@@ -29,6 +30,7 @@ def _build_client(
     )
     app = Litestar(
         route_handlers=[AuthController],
+        exception_handlers={ServiceError: handle_service_error},
         dependencies={
             "settings": Provide(lambda: Settings(), sync_to_thread=False),
             "auth_service": Provide(lambda: auth_service, sync_to_thread=False),
@@ -68,10 +70,9 @@ def test_change_password_uses_current_user_and_session(
 
     assert response.status_code == 204
     auth_service.change_password.assert_awaited_once_with(
-        user_id=7,
-        current_session_token="current-session",
+        current_session_token=RawSessionToken("current-session"),
         current_password="old-password",
-        new_password="new-password",
+        new_password=NewPassword("new-password"),
     )
 
 
@@ -129,8 +130,8 @@ def test_reset_confirm_returns_204_for_valid_token(
 
     assert response.status_code == 204
     password_reset_service.reset_password.assert_awaited_once_with(
-        raw_token="raw-token",
-        new_password="new-password",
+        raw_token=RawPasswordResetToken("raw-token"),
+        new_password=NewPassword("new-password"),
     )
 
 
@@ -150,18 +151,39 @@ def test_reset_confirm_rejects_invalid_used_or_expired_token(
 
 
 @pytest.mark.parametrize("path", ["/auth/password/change", "/auth/password/reset/confirm"])
-def test_new_password_must_have_at_least_eight_characters(
+@pytest.mark.parametrize(
+    ("password_length", "expected_status"),
+    [(7, 400), (8, 204), (256, 204), (257, 400)],
+)
+def test_new_password_length_boundaries(
     path: str,
+    password_length: int,
+    expected_status: int,
     auth_service: AsyncMock,
     password_reset_service: AsyncMock,
 ) -> None:
+    new_password = "x" * password_length
     with _build_client(auth_service, password_reset_service) as client:
         client.cookies.set("session", "current-session")
         payload = (
-            {"current_password": "old-password", "new_password": "short"}
+            {"current_password": "old-password", "new_password": new_password}
             if path.endswith("change")
-            else {"token": "raw-token", "new_password": "short"}
+            else {"token": "raw-token", "new_password": new_password}
         )
         response = client.post(path, json=payload)
 
-    assert response.status_code == 400
+    assert response.status_code == expected_status
+    if path.endswith("change"):
+        if expected_status == 204:
+            assert (
+                auth_service.change_password.await_args.kwargs["new_password"].value == new_password
+            )
+        else:
+            auth_service.change_password.assert_not_awaited()
+    elif expected_status == 204:
+        assert (
+            password_reset_service.reset_password.await_args.kwargs["new_password"].value
+            == new_password
+        )
+    else:
+        password_reset_service.reset_password.assert_not_awaited()
